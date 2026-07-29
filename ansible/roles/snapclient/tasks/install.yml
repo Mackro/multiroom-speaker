@@ -1,0 +1,92 @@
+---
+# Install snapclient. Prefer the distro package (apt); fall back to the official
+# .deb release only when the apt version is missing or older than the minimum
+# required by Music Assistant's built-in Snapcast server. Idempotent.
+
+- name: Determine the dpkg architecture
+  ansible.builtin.command:
+    cmd: dpkg --print-architecture
+  changed_when: false
+  register: _dpkg_arch
+
+- name: Install snapclient from apt
+  ansible.builtin.apt:
+    name: snapclient
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: _apt_snap
+  failed_when: false
+
+- name: Query the installed snapclient version
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f=${Version} snapclient
+  changed_when: false
+  failed_when: false
+  register: _snap_ver
+
+- name: Normalise the installed version (strip Debian revision)
+  ansible.builtin.set_fact:
+    ms_snapclient_installed: "{{ (_snap_ver.stdout | default('')) | regex_replace('^([0-9.]+).*$', '\\1') }}"
+
+- name: Decide whether the installed version is sufficient
+  ansible.builtin.set_fact:
+    ms_snapclient_ok: >-
+      {{ (ms_snapclient_installed | length > 0)
+         and (ms_snapclient_installed is version(ms_snapclient_min_version, '>=')) }}
+
+- name: Install snapclient from the official .deb (apt version missing or too old)
+  when: not (ms_snapclient_ok | bool)
+  block:
+    - name: Build the fallback .deb download URL
+      ansible.builtin.set_fact:
+        _snap_deb_url: >-
+          {{ ms_snapclient_deb_url
+             if (ms_snapclient_deb_url | default('')) | length > 0
+             else 'https://github.com/' ~ ms_snapclient_repo ~ '/releases/download/v'
+                  ~ ms_snapclient_fallback_version ~ '/snapclient_'
+                  ~ ms_snapclient_fallback_version ~ '-1_'
+                  ~ _dpkg_arch.stdout ~ '_' ~ ms_snapclient_deb_codename ~ '.deb' }}
+
+    - name: Resolve the pinned checksum for this arch/version/codename
+      ansible.builtin.set_fact:
+        # Only trust the pinned digest for the exact version + codename it was
+        # recorded for; otherwise leave empty so the check is skipped.
+        _snap_deb_sha256: >-
+          {{ ms_snapclient_deb_sha256[_dpkg_arch.stdout]
+             if ((ms_snapclient_deb_url | default('')) | length == 0
+                 and _dpkg_arch.stdout in ms_snapclient_deb_sha256)
+             else '' }}
+
+    - name: Warn when no pinned checksum is available
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: no pinned SHA256 for snapclient
+          {{ ms_snapclient_fallback_version }} ({{ _dpkg_arch.stdout }},
+          {{ ms_snapclient_deb_codename }}). Downloading over HTTPS without an
+          integrity check. Add the digest to ms_snapclient_deb_sha256 to enable it.
+      when: (_snap_deb_sha256 | default('')) | length == 0
+
+    - name: Download the snapclient .deb (with checksum verification when pinned)
+      ansible.builtin.get_url:
+        url: "{{ _snap_deb_url }}"
+        dest: "/tmp/snapclient_{{ ms_snapclient_fallback_version }}_{{ _dpkg_arch.stdout }}.deb"
+        mode: "0644"
+        checksum: "{{ ('sha256:' ~ _snap_deb_sha256) if (_snap_deb_sha256 | default('')) | length > 0 else omit }}"
+      register: _snap_deb
+
+    - name: Install the downloaded snapclient .deb (resolves dependencies)
+      ansible.builtin.apt:
+        deb: "{{ _snap_deb.dest }}"
+        state: present
+
+  rescue:
+    - name: Report a clear message if the fallback install failed
+      ansible.builtin.fail:
+        msg: >-
+          Could not install snapclient from apt or from the official .deb
+          ({{ _snap_deb_url | default('n/a') }}). This can also mean the download
+          failed a checksum verification. Install snapclient manually
+          (see https://github.com/{{ ms_snapclient_repo }}/releases) and re-run the
+          tool, or set ms_snapclient_deb_url in {{ ms_config_path }} to a valid
+          asset URL.

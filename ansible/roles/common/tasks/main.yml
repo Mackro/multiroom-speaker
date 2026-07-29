@@ -1,0 +1,29 @@
+---
+# Base packages and system prerequisites shared by all roles.
+
+- name: Ensure base packages are present
+  ansible.builtin.apt:
+    name:
+      - alsa-utils        # aplay / speaker-test for verification and ALSA tooling
+      - i2c-tools         # i2cdetect, used to probe HiFiBerry cards
+      - avahi-utils       # avahi-browse for mDNS discovery of the MA/Snapcast host
+      - python3           # required by various Ansible modules
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure /etc/multiroom-speaker exists
+  ansible.builtin.file:
+    path: "{{ ms_config_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Enable the ARM I2C interface (needed by HiFiBerry cards)
+  ansible.builtin.include_role:
+    name: audio_hardware
+    tasks_from: boot_param
+  vars:
+    boot_param_line: "dtparam=i2c_arm=on"
+  tags: [audio]

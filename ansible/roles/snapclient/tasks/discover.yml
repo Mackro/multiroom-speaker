@@ -1,0 +1,51 @@
+---
+# Locate the Music Assistant / Snapcast server. Prefer a persisted/override value,
+# then mDNS auto-discovery, then an interactive prompt. Result is persisted.
+
+- name: Discover the Snapcast server via mDNS
+  ansible.builtin.command:
+    cmd: avahi-browse -trp _snapcast._tcp
+  changed_when: false
+  failed_when: false
+  register: _avahi
+  when: (ms_ma_host | default('')) | length == 0
+
+- name: Extract resolved IPv4 records from mDNS
+  ansible.builtin.set_fact:
+    _snap_records: "{{ _avahi.stdout_lines | default([]) | select('match', '^=;.*;IPv4;') | list }}"
+  when: (ms_ma_host | default('')) | length == 0
+
+- name: Set the server host from the first discovered record
+  ansible.builtin.set_fact:
+    ms_ma_host: "{{ (_snap_records[0].split(';'))[7] }}"
+  when:
+    - (ms_ma_host | default('')) | length == 0
+    - _snap_records | default([]) | length > 0
+
+- name: Report the discovered server
+  ansible.builtin.debug:
+    msg: "Discovered Snapcast server at {{ ms_ma_host }}"
+  when:
+    - (ms_ma_host | default('')) | length > 0
+    - _snap_records | default([]) | length > 0
+
+- name: Prompt for the Music Assistant / Snapcast server host
+  ansible.builtin.pause:
+    prompt: |-
+      {{ '' }}
+      Could not auto-discover the Snapcast server.
+      Enter the Music Assistant host (IP address or hostname, e.g. 192.168.1.10 or homeassistant.local)
+  register: _ma_host_input
+  when: (ms_ma_host | default('')) | length == 0
+
+- name: Set the server host from the prompt
+  ansible.builtin.set_fact:
+    ms_ma_host: "{{ _ma_host_input.user_input | trim }}"
+  when:
+    - (ms_ma_host | default('')) | length == 0
+    - _ma_host_input.user_input is defined
+
+- name: Ensure a server host was determined
+  ansible.builtin.fail:
+    msg: "No Snapcast server host was provided. Re-run the tool and enter the Music Assistant host."
+  when: (ms_ma_host | default('')) | length == 0

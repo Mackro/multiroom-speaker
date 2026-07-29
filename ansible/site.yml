@@ -1,0 +1,49 @@
+---
+# multiroom-speaker — provision a Raspberry Pi as a Snapcast multi-room client.
+#
+# Runs locally on the Pi (see bootstrap.sh). Loads any previously saved answers
+# from ms_config_path so re-runs are non-interactive and idempotent.
+
+- name: Provision Raspberry Pi audio client
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Load persisted configuration if it exists
+      ansible.builtin.include_vars:
+        file: "{{ ms_config_path }}"
+      when: ms_config_path is exists
+      tags: [always]
+
+  roles:
+    - role: common
+      tags: [common]
+    - role: audio_hardware
+      tags: [audio]
+    - role: snapclient
+      tags: [snapclient]
+    - role: identity
+      tags: [identity]
+
+  post_tasks:
+    - name: Persist resolved configuration for idempotent re-runs
+      ansible.builtin.template:
+        src: config.yml.j2
+        dest: "{{ ms_config_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        _template_dir: "{{ playbook_dir }}/templates"
+      tags: [always]
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Audio card:   {{ ms_audio_card | default('n/a') }} (overlay: {{ ms_audio_overlay | default('none') }})"
+          - "Snapcast host: {{ ms_ma_host | default('auto') }}"
+          - "Client name:  {{ ms_effective_client_name | default(ansible_hostname) }}"
+          - "Reboot needed: {{ ms_reboot_required | default(false) }}"
+      tags: [always]

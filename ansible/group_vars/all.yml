@@ -1,0 +1,108 @@
+---
+# Default values for multiroom-speaker.
+# These are overridden by the persisted per-host config at ms_config_path,
+# which is written on first run and reused (idempotently) on every re-run.
+
+# Where first-run answers are stored so re-runs are non-interactive.
+ms_config_path: /etc/multiroom-speaker/config.yml
+
+# Path to the Raspberry Pi boot config on Bookworm. The role falls back to the
+# legacy /boot/config.txt automatically if the firmware path does not exist.
+ms_boot_config: /boot/firmware/config.txt
+
+# ---------------------------------------------------------------------------
+# Audio hardware (see roles/audio_hardware). Left empty so the role auto-detects
+# on first run and prompts only if detection is inconclusive. Once resolved the
+# values are persisted and reused.
+# ---------------------------------------------------------------------------
+# One of the keys in ms_supported_cards (below), e.g. "onboard",
+# "hifiberry-dacplus", "hifiberry-dac", "hifiberry-amp", "hifiberry-amp4",
+# or "manual".
+ms_audio_card: ""
+# The device-tree overlay to apply. Derived from ms_audio_card unless "manual".
+ms_audio_overlay: ""
+
+# Display order for the interactive selection menu. "manual" is a special entry
+# that lets the user type an arbitrary dtoverlay name.
+ms_card_menu_order:
+  - onboard
+  - hifiberry-dacplus
+  - hifiberry-dac
+  - hifiberry-amp
+  - hifiberry-amp4
+  - manual
+
+# Catalogue of supported cards -> overlay + human label. "onboard" uses no HAT
+# overlay (relies on the built-in vc4 audio); it is only valid on Pis with a jack.
+ms_supported_cards:
+  onboard:
+    label: "Built-in 3.5mm headphone jack (Pi 4 / Pi 3 only)"
+    overlay: ""          # no dtoverlay; keep dtparam=audio=on
+    onboard: true
+  hifiberry-dacplus:
+    label: "HiFiBerry DAC+ / DAC+ Pro / DAC2"
+    overlay: "hifiberry-dacplus"
+    onboard: false
+  hifiberry-dac:
+    label: "HiFiBerry DAC+ Zero / DAC+ Light / MiniAmp"
+    overlay: "hifiberry-dac"
+    onboard: false
+  hifiberry-amp:
+    label: "HiFiBerry AMP2 / AMP+"
+    overlay: "hifiberry-amp"
+    onboard: false
+  hifiberry-amp4:
+    label: "HiFiBerry AMP4"
+    overlay: "hifiberry-amp4"
+    onboard: false
+
+# ---------------------------------------------------------------------------
+# Snapcast client (see roles/snapclient).
+# ---------------------------------------------------------------------------
+# Music Assistant / Snapcast server host. Empty => auto-discover via mDNS, then
+# prompt if that fails. Persisted once resolved.
+ms_ma_host: ""
+# Name this client reports to Snapcast (defaults to the hostname if empty).
+ms_client_name: ""
+# ALSA output device snapclient plays to. Empty => snapclient default.
+ms_soundcard: ""
+# Volume mixer mode: "software" (works everywhere) or "hardware".
+ms_mixer_mode: "software"
+
+# Minimum snapclient version compatible with Music Assistant's built-in server.
+ms_snapclient_min_version: "0.27.0"
+# Upstream release used for the .deb fallback when apt is too old.
+ms_snapclient_fallback_version: "0.35.0"
+# Canonical Snapcast repository (badaix/snapcast redirects here).
+ms_snapclient_repo: "snapcast/snapcast"
+# Debian codename the fallback .deb targets. The pinned checksums below are only
+# valid for this codename + ms_snapclient_fallback_version.
+ms_snapclient_deb_codename: "bookworm"
+# Pinned SHA256 digests for the official snapclient .deb assets, keyed by dpkg
+# architecture, for ms_snapclient_fallback_version on ms_snapclient_deb_codename.
+# Source: GitHub release asset digests. Update these together with the version.
+# When no entry matches (custom version/codename/arch), the integrity check is
+# skipped with a warning rather than failing.
+ms_snapclient_deb_sha256:
+  arm64: "83afa0910cce99c0e6d4a52ec1849240c9956f5147e0743d60d4dd5f3b11af1a"
+  armhf: "b532928974d5fa1bef8aa44e7400fb47ee3e91cede319c90cf830d23cf18ddb2"
+  amd64: "b71575bcc2b4541f5004c73a0a1f43374e852bf5d5f2162aa1b230f3c209d9f3"
+# Explicit .deb URL override for the fallback install. Empty => construct the URL
+# from ms_snapclient_fallback_version + architecture (Bookworm asset naming).
+ms_snapclient_deb_url: ""
+
+# ---------------------------------------------------------------------------
+# Identity (see roles/identity). Optional.
+# ---------------------------------------------------------------------------
+# Whether to let the tool set the system hostname.
+ms_set_hostname: false
+# Desired hostname (only used when ms_set_hostname is true).
+ms_hostname: ""
+# Friendly room name (used as the Snapcast client name when ms_client_name empty).
+ms_room_name: ""
+
+# ---------------------------------------------------------------------------
+# Deferred optional features (see ADR-0006). Off in v1.
+# ---------------------------------------------------------------------------
+ms_enable_airplay: false
+ms_enable_bluetooth: false

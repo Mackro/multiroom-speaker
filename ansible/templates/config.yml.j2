@@ -1,0 +1,22 @@
+# Managed by multiroom-speaker. Edit values here and re-run bootstrap.sh to apply.
+# This file records the answers given on first run so subsequent runs are
+# non-interactive. See docs/DECISIONS.md ADR-0007.
+
+# --- Audio hardware ---
+ms_audio_card: "{{ ms_audio_card | default('') }}"
+ms_audio_overlay: "{{ ms_audio_overlay | default('') }}"
+
+# --- Snapcast client ---
+ms_ma_host: "{{ ms_ma_host | default('') }}"
+ms_client_name: "{{ ms_client_name | default('') }}"
+ms_soundcard: "{{ ms_soundcard | default('') }}"
+ms_mixer_mode: "{{ ms_mixer_mode | default('software') }}"
+
+# --- Identity ---
+ms_set_hostname: {{ ms_set_hostname | default(false) | bool }}
+ms_hostname: "{{ ms_hostname | default('') }}"
+ms_room_name: "{{ ms_room_name | default('') }}"
+
+# --- Optional features (deferred in v1) ---
+ms_enable_airplay: {{ ms_enable_airplay | default(false) | bool }}
+ms_enable_bluetooth: {{ ms_enable_bluetooth | default(false) | bool }}

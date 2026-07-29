@@ -1,0 +1,58 @@
+---
+# Best-effort auto-detection of the audio hardware.
+# Sets ms_detected_card (a key of ms_supported_cards) when confident, else "".
+# Never fails: if detection is inconclusive the prompt task handles selection.
+
+- name: Read Raspberry Pi model
+  ansible.builtin.slurp:
+    src: /proc/device-tree/model
+  register: _pi_model_raw
+  failed_when: false
+
+- name: Set Pi model fact
+  ansible.builtin.set_fact:
+    ms_pi_model: "{{ (_pi_model_raw.content | b64decode | trim | replace('\u0000','')) if _pi_model_raw.content is defined else 'unknown' }}"
+
+- name: Detect whether this Pi has an onboard analog jack
+  # Pi Zero / Zero W / Zero 2 and Compute Modules have no 3.5mm jack.
+  ansible.builtin.set_fact:
+    ms_has_onboard_jack: "{{ not (ms_pi_model | regex_search('Zero|Compute Module', ignorecase=True)) }}"
+
+- name: Read HAT product name from EEPROM (if any)
+  ansible.builtin.slurp:
+    src: /proc/device-tree/hat/product
+  register: _hat_product_raw
+  failed_when: false
+
+- name: Set HAT product fact
+  ansible.builtin.set_fact:
+    ms_hat_product: "{{ (_hat_product_raw.content | b64decode | trim | replace('\u0000','')) if _hat_product_raw.content is defined else '' }}"
+
+- name: Probe I2C bus 1 for known DAC/AMP controller addresses
+  # HiFiBerry cards with hardware volume expose a PCM512x (0x4d) or similar.
+  # This is a hint only; EEPROM-less cards may show nothing.
+  ansible.builtin.command:
+    cmd: i2cdetect -y 1
+  register: _i2cdetect
+  changed_when: false
+  failed_when: false
+
+- name: Map detection signals to a supported card
+  ansible.builtin.set_fact:
+    ms_detected_card: >-
+      {{
+        'hifiberry-dacplus' if (ms_hat_product | regex_search('DAC\\+ Pro|DAC2 Pro|DAC\\+ ADC', ignorecase=True))
+        else 'hifiberry-amp4' if (ms_hat_product | regex_search('Amp4|AMP4', ignorecase=True))
+        else 'hifiberry-amp' if (ms_hat_product | regex_search('Amp2|Amp\\+|AMP', ignorecase=True))
+        else 'hifiberry-dacplus' if (ms_hat_product | regex_search('DAC', ignorecase=True))
+        else 'hifiberry-dacplus' if (_i2cdetect.stdout is defined and (_i2cdetect.stdout | regex_search('\\b4d\\b')))
+        else ''
+      }}
+
+- name: Report detection result
+  ansible.builtin.debug:
+    msg:
+      - "Pi model: {{ ms_pi_model }}"
+      - "Onboard jack available: {{ ms_has_onboard_jack }}"
+      - "HAT EEPROM product: {{ ms_hat_product | default('(none)') }}"
+      - "Auto-detected card: {{ ms_detected_card | default('(inconclusive)') }}"

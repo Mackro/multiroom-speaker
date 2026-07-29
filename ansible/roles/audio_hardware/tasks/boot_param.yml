@@ -1,0 +1,30 @@
+---
+# Reusable helper: ensure a single line exists in the Raspberry Pi boot config,
+# idempotently, and flag that a reboot is required if it changed.
+#
+# Call with:
+#   ansible.builtin.include_role:
+#     name: audio_hardware
+#     tasks_from: boot_param
+#   vars:
+#     boot_param_line: "dtparam=i2c_arm=on"
+
+- name: Resolve boot config path (Bookworm firmware path, else legacy)
+  ansible.builtin.set_fact:
+    ms_boot_config_resolved: >-
+      {{ '/boot/firmware/config.txt'
+         if ('/boot/firmware/config.txt' is exists)
+         else '/boot/config.txt' }}
+
+- name: "Ensure boot config line present: {{ boot_param_line }}"
+  ansible.builtin.lineinfile:
+    path: "{{ ms_boot_config_resolved }}"
+    line: "{{ boot_param_line }}"
+    regexp: "^{{ boot_param_line | regex_escape }}$"
+    state: present
+    create: false
+  register: _boot_param
+
+- name: Flag reboot required if the boot config changed
+  ansible.builtin.set_fact:
+    ms_reboot_required: "{{ (ms_reboot_required | default(false)) or _boot_param.changed }}"

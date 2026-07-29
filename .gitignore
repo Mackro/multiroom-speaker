@@ -1,0 +1,21 @@
+# Ansible artifacts
+*.retry
+ansible/*.log
+
+# Downloaded snapclient .deb fallback (fetched to /tmp at runtime, but ignore any
+# stray copies in the repo)
+*.deb
+
+# Editor / OS noise
+.DS_Store
+*.swp
+*~
+
+# Python (dev-only tooling such as ansible-core installed locally)
+__pycache__/
+*.pyc
+.venv/
+
+# NOTE: Per-install state is intentionally stored OUTSIDE the repo at
+# /etc/multiroom-speaker/config.yml so it is never overwritten by git pulls.
+# Nothing runtime-generated should live inside this checkout.

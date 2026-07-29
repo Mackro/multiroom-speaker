@@ -1,0 +1,21 @@
+---
+# Optional identity configuration. Only acts when explicitly enabled so it never
+# surprises users who set the hostname in Raspberry Pi Imager (see ADR-0004).
+
+- name: Set the system hostname
+  ansible.builtin.hostname:
+    name: "{{ ms_hostname }}"
+  when:
+    - ms_set_hostname | default(false) | bool
+    - (ms_hostname | default('')) | length > 0
+  notify: restart snapclient
+
+- name: Ensure /etc/hosts maps the new hostname to loopback
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1\t{{ ms_hostname }}"
+    state: present
+  when:
+    - ms_set_hostname | default(false) | bool
+    - (ms_hostname | default('')) | length > 0

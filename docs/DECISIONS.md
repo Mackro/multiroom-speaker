@@ -1,0 +1,235 @@
+# Architecture Decision Records
+
+This log captures the decisions behind **multiroom-speaker** and *why* they were made,
+for both humans and AI agents continuing the work. Newest decisions are appended at the
+bottom. Each ADR is intentionally short.
+
+Format: **Context → Decision → Consequences / trade-offs.**
+
+---
+
+## ADR-0001: Foundation — Music Assistant + Snapcast
+
+**Context.** The goal is synchronized multi-room playback of Spotify (Premium) and a
+local/NAS library, controllable from an Android phone (which rooms play, source, and
+per-room volume). The inspiration article uses Mopidy + Iris + Snapcast. The user
+already runs **Home Assistant OS** and has a **Spotify Premium** account. Candidates
+considered: (A) Mopidy + Iris + Snapcast, (B) Music Assistant + Snapcast,
+(C) Snapcast + librespot with native Spotify-app control, (D) fork an existing turnkey
+project such as IoTSound/balenaSound.
+
+**Decision.** Use **Music Assistant (MA) + Snapcast**.
+
+**Consequences.**
+- MA is actively maintained, integrates natively with the user's existing Home
+  Assistant, and unifies Spotify + local/NAS into one library with one Android-friendly
+  UI (HA app / MA dashboard).
+- MA has a **built-in Snapcast server**, so multi-room sync needs no separate server
+  software — Pis are pure clients (see ADR-0002).
+- Spotify is controlled from the MA/HA UI, not the native Spotify app. Acceptable given
+  the unified-control requirement.
+- (D) IoTSound/balenaSound is unmaintained and image/balenaCloud-based, not a
+  "run a script on Raspberry Pi OS" tool — rejected.
+- Mopidy (A) would also work and is closest to the article, but MA is a better fit given
+  the pre-existing Home Assistant + the desire for a modern maintained stack.
+
+---
+
+## ADR-0002: Topology — MA is the brain/server; each Pi is a Snapcast client only
+
+**Context.** Music Assistant runs its own built-in Snapcast server when its Snapcast
+provider is enabled. Clients connect to `<MA_HOST>:1704/1705`. MA requires 64-bit and
+a Pi 4+/2 GB and is intended to run on the always-on HA box.
+
+**Decision.** Music Assistant runs on the **existing Home Assistant OS box** as an
+add-on and acts as source + Snapcast **server**. Each Raspberry Pi runs only a Snapcast
+**client** plus its audio-hardware configuration. **This tool provisions the Pi
+clients** and does not install MA.
+
+**Consequences.**
+- The tool's scope is small and well-defined: audio hardware + `snapclient`.
+- The NAS/local library is configured once **in MA**; the Pis need no NAS access.
+- Installing/configuring the MA add-on and its providers is a documented **manual**
+  prerequisite (README), not automated. Automating it via the HA API was rejected as
+  fragile and out of scope for a per-Pi provisioner.
+- HA/MA and all Pis must share one flat LAN (mDNS discovery + streaming).
+
+---
+
+## ADR-0003: Implementation — Ansible driven by a bootstrap script
+
+**Context.** The tool must download/install/configure everything on the target Pi, be
+re-runnable so that it only changes what is needed (idempotent), and be maintainable by
+future humans/agents. Options: (A) single Bash script, (B) Ansible + bootstrap,
+(C) Python CLI.
+
+**Decision.** A tiny **`bootstrap.sh`** (invoked via `curl … | bash` or run locally)
+installs Ansible + git if missing, pulls this repo, and runs an **Ansible** playbook
+locally against `localhost` (`ansible-playbook -c local`).
+
+**Consequences.**
+- Ansible provides robust idempotency for free and is itself an established tool (fits
+  the "prefer existing tools over DIY" requirement).
+- Roles are readable and easy to extend (e.g. future AirPlay/Bluetooth roles).
+- Slight bootstrap cost: Ansible must be installed on the Pi first (handled by
+  `bootstrap.sh`, idempotently).
+- The tool runs **per-Pi on the device itself**, matching "run on the target hardware".
+  A central "provision all Pis" mode can be added later without changing the roles.
+
+---
+
+## ADR-0004: Pre-conditions — assume OS + network already set up
+
+**Context.** The Pi must be online for the tool to download packages. Raspberry Pi
+Imager can already preset WiFi, hostname, SSH, and locale when flashing the SD card.
+
+**Decision.** The tool assumes **Raspberry Pi OS Lite (Bookworm)** is already flashed
+and the Pi is **already on the network with SSH**. The tool owns only the audio stack
+(overlay, ALSA, `snapclient`, service, optional hostname/room). It does **not** manage
+WiFi credentials or flash the OS.
+
+**Consequences.**
+- Avoids re-implementing what Raspberry Pi Imager does well, and avoids handling WiFi
+  secrets.
+- Documented clearly as a prerequisite in the README.
+
+---
+
+## ADR-0005: Audio hardware — auto-detect with menu fallback and manual override
+
+**Context.** Supported hardware includes the onboard 3.5 mm jack (Pi 4/3 only; the
+Zero W has no jack) and several HiFiBerry DAC/AMP HATs. HATs with an EEPROM expose their
+identity under `/proc/device-tree/hat/`; several HiFiBerry cards (e.g. DAC+ Zero/Light)
+have **no** EEPROM and cannot be auto-detected reliably. Each card maps to a device-tree
+overlay in `/boot/firmware/config.txt`.
+
+**Decision.** **Auto-detect** the Pi model and HAT where possible (device-tree HAT
+EEPROM + I2C probing); **fall back to an interactive menu** when detection is
+inconclusive; always allow a **manual overlay override**. Supported mapping:
+
+| Hardware                                   | Overlay             |
+| ------------------------------------------ | ------------------- |
+| Built-in 3.5mm jack (Pi 4 / Pi 3 only)     | onboard (`vc4`)     |
+| HiFiBerry DAC+ / DAC+ Pro / DAC2           | `hifiberry-dacplus` |
+| HiFiBerry DAC+ Zero / DAC+ Light / MiniAmp | `hifiberry-dac`     |
+| HiFiBerry AMP2 / AMP+                       | `hifiberry-amp`     |
+| HiFiBerry AMP4                              | `hifiberry-amp4`    |
+| Other                                      | manual overlay      |
+
+**Consequences.**
+- Works hands-free for EEPROM HATs; still supports the common EEPROM-less HiFiBerry
+  cards via the menu.
+- The overlay choice is saved (ADR-0007), so re-runs are non-interactive.
+- Applying/removing an overlay requires a **reboot**; the tool triggers/asks for one
+  only when `config.txt` actually changed.
+- Uses `/boot/firmware/config.txt` (Bookworm path), not the legacy `/boot/config.txt`.
+
+---
+
+## ADR-0006: Scope of v1 — Snapcast client only
+
+**Context.** MA already delivers Spotify + local/NAS to all rooms in sync. Each Pi
+*could* additionally run its own AirPlay (shairport-sync) and/or Bluetooth receiver for
+direct casting to one speaker.
+
+**Decision.** **v1 installs only the Snapcast client + audio hardware.** AirPlay and
+Bluetooth per-Pi receivers are deferred to future optional roles.
+
+**Consequences.**
+- Keeps the first version small, reliable, and fully covering the stated needs.
+- The Ansible role structure leaves room to add `airplay` / `bluetooth` roles later,
+  toggled by variables.
+
+---
+
+## ADR-0007: Idempotent re-runs via a persisted config file
+
+**Context.** The tool must be re-runnable and only change what is needed; first-run
+answers (hardware, MA host, room name) should not be re-asked.
+
+**Decision.** On first run the tool prompts for the few required inputs and writes them
+to **`/etc/multiroom-speaker/config.yml`**. Ansible loads this file if present so
+subsequent runs are non-interactive; each task is written to be idempotent.
+
+**Consequences.**
+- Re-running (or running a newer version) applies only outstanding changes; a clean
+  re-run reports `changed=0`.
+- Users can edit `/etc/multiroom-speaker/config.yml` to change settings, then re-run.
+
+---
+
+## ADR-0008: Snapclient version source — apt first, official .deb fallback
+
+**Context.** Music Assistant's built-in Snapcast server requires clients compatible with
+server ≥ 0.27. Debian **Bookworm** ships `snapclient` 0.27.x via apt, which is
+compatible. Newer upstream `.deb` packages exist on the Snapcast GitHub releases.
+
+**Decision.** Install `snapclient` from **apt** by default. If the apt version is older
+than the required minimum, fall back to downloading the matching **official `.deb`** from
+the Snapcast GitHub releases (canonical repo `snapcast/snapcast`; the older
+`badaix/snapcast` URLs redirect there). Idempotency is enforced by comparing the
+installed version before acting. The fallback download is **integrity-checked against a
+pinned SHA256** recorded per architecture for the pinned fallback version + Debian
+codename; when no matching digest is available (custom version/codename/arch) the check
+is skipped with a warning rather than failing.
+
+**Consequences.**
+- Uses the distro package on Bookworm (simple, signed, auto-updating with apt).
+- Still works on older bases via the `.deb` fallback.
+- The pinned checksum protects the one non-apt download from tampering/corruption; it
+  must be updated together with `ms_snapclient_fallback_version` (defaults to a known
+  release, currently 0.35.0, with digests for arm64/armhf/amd64 on Bookworm).
+- Avoids Snapcast server 0.30.0, which MA does not support (only relevant if an external
+  server is ever used; not applicable to the built-in server).
+
+---
+
+## ADR-0009: MA host targeting — mDNS discovery with prompt fallback
+
+**Context.** Each `snapclient` needs the address of the Music Assistant host. MA
+advertises the Snapcast server over mDNS (`_snapcast._tcp`).
+
+**Decision.** Try to **auto-discover** the MA/Snapcast host via mDNS (avahi). If
+discovery fails or is ambiguous, **prompt** the user for the MA host/IP and save it
+(ADR-0007).
+
+**Consequences.**
+- Zero-config in the common case; robust when mDNS is flaky (prompted value is
+  persisted and reused).
+
+---
+
+## ADR-0010: Volume — software mixer by default
+
+**Context.** Snapclient can control volume via a software mixer or a hardware ALSA
+mixer control, which varies by card.
+
+**Decision.** Default to the **software** mixer (works on every card). Allow opting into
+a hardware mixer via configuration.
+
+**Consequences.**
+- Reliable out of the box across onboard/DAC/AMP hardware; power users can switch to the
+  hardware mixer for the specific card if desired.
+
+---
+
+## ADR-0011: Public repository under the MIT License
+
+**Context.** The repo will be published publicly so the `curl … | bash` install works
+without authentication. It holds no secrets (per-install state lives in
+`/etc/multiroom-speaker/config.yml`, outside the repo) and it *installs* rather than
+*redistributes* third-party software (apt packages, the official snapclient `.deb`),
+which raises no licensing issues. A license is needed so others know the terms and to
+disclaim liability.
+
+**Decision.** Publish publicly and license the project under the **MIT License** — the
+most common choice for small provisioning tools, Ansible roles, and Snapcast-adjacent
+projects.
+
+**Consequences.**
+- Permissive reuse with a clear liability disclaimer (important for a tool that runs as
+  root and edits the boot config).
+- Compatible with the licenses of everything it installs (it does not bundle them).
+- Does not relicense any third-party software; those retain their own licenses (e.g.
+  Snapcast is GPL-3.0 and is downloaded from upstream, not redistributed here).
+

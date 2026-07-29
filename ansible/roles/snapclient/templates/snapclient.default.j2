@@ -1,0 +1,8 @@
+# Managed by multiroom-speaker. Do not edit by hand; change values in
+# {{ ms_config_path }} and re-run bootstrap.sh instead.
+#
+# Options passed to snapclient. See `snapclient --help`.
+#   -h  Snapcast server host (Music Assistant)
+#   -s  ALSA soundcard to play to (omitted => snapclient default)
+#   --hostID / --mixer as configured below
+SNAPCLIENT_OPTS="-h {{ ms_ma_host }}{% if (ms_soundcard | default('')) | length > 0 %} -s {{ ms_soundcard }}{% endif %} --hostID {{ ms_effective_client_name }} --mixer {{ ms_mixer_mode | default('software') }}"

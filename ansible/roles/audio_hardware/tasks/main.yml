@@ -1,0 +1,12 @@
+---
+# Configure the Pi's audio hardware: detect the card, let the user confirm/choose
+# when needed, and apply the correct device-tree overlay idempotently.
+
+- name: Auto-detect audio hardware
+  ansible.builtin.import_tasks: detect.yml
+
+- name: Resolve which card to use (auto/persisted/prompt)
+  ansible.builtin.import_tasks: prompt.yml
+
+- name: Apply the boot config for the resolved card
+  ansible.builtin.import_tasks: apply_overlay.yml

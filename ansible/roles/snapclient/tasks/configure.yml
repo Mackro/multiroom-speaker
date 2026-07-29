@@ -1,0 +1,25 @@
+---
+# Write the snapclient service configuration and enable the service.
+
+- name: Resolve the effective client name
+  ansible.builtin.set_fact:
+    ms_effective_client_name: >-
+      {{ ms_client_name if (ms_client_name | default('')) | length > 0
+         else (ms_room_name if (ms_room_name | default('')) | length > 0
+               else ansible_hostname) }}
+
+- name: Write /etc/default/snapclient
+  ansible.builtin.template:
+    src: snapclient.default.j2
+    dest: /etc/default/snapclient
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart snapclient
+
+- name: Enable and start the snapclient service
+  ansible.builtin.systemd:
+    name: snapclient
+    enabled: true
+    state: started
+    daemon_reload: true

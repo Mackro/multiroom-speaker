@@ -1,0 +1,12 @@
+---
+# Install and configure the Snapcast client so this Pi plays in sync with the
+# rest of the multi-room system, driven by Music Assistant.
+
+- name: Locate the Snapcast server (Music Assistant)
+  ansible.builtin.import_tasks: discover.yml
+
+- name: Install snapclient
+  ansible.builtin.import_tasks: install.yml
+
+- name: Configure and enable snapclient
+  ansible.builtin.import_tasks: configure.yml

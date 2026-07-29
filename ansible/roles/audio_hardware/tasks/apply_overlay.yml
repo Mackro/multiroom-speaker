@@ -1,0 +1,36 @@
+---
+# Apply the resolved audio configuration to the Raspberry Pi boot config.
+# - HAT (overlay set): disable onboard audio and add the dtoverlay line.
+# - Onboard (overlay empty): ensure onboard audio is enabled.
+
+- name: Resolve boot config path (Bookworm firmware path, else legacy)
+  ansible.builtin.set_fact:
+    ms_boot_config_resolved: >-
+      {{ '/boot/firmware/config.txt'
+         if ('/boot/firmware/config.txt' is exists)
+         else '/boot/config.txt' }}
+
+- name: Disable onboard audio when using a DAC/AMP HAT
+  ansible.builtin.replace:
+    path: "{{ ms_boot_config_resolved }}"
+    regexp: '^\s*dtparam=audio=on\s*$'
+    replace: '# dtparam=audio=on  # disabled by multiroom-speaker (using audio HAT)'
+  register: _disable_onboard
+  when: (ms_audio_overlay | default('')) | length > 0
+
+- name: Flag reboot required if onboard audio was disabled
+  ansible.builtin.set_fact:
+    ms_reboot_required: "{{ (ms_reboot_required | default(false)) or _disable_onboard.changed }}"
+  when: (ms_audio_overlay | default('')) | length > 0
+
+- name: Add the device-tree overlay for the HAT
+  ansible.builtin.include_tasks: boot_param.yml
+  vars:
+    boot_param_line: "dtoverlay={{ ms_audio_overlay }}"
+  when: (ms_audio_overlay | default('')) | length > 0
+
+- name: Ensure onboard audio is enabled (no HAT overlay)
+  ansible.builtin.include_tasks: boot_param.yml
+  vars:
+    boot_param_line: "dtparam=audio=on"
+  when: (ms_audio_overlay | default('')) | length == 0
