@@ -331,3 +331,37 @@ start-limit memory.
   hardware is ready. The `reset-failed` step makes that recoverable, but the
   recommended flow is still: reboot when told to, then re-run if needed.
 
+---
+
+## ADR-0015: Explicitly resolve the ALSA output device instead of using "default"
+
+**Context.** After ADR-0014's fix, snapclient still crash-looped (start-limit hit
+again) on real hardware, this time with `(Alsa) Exception: Can't open default, error:
+Unknown error 524`. Cause: `ms_soundcard` defaults to empty, so snapclient's `-s`
+option was never set and it opened the ALSA `"default"` PCM. On a Raspberry Pi,
+`"default"` is ambiguous — the Pi always exposes one or two `vc4-hdmi` (HDMI audio)
+cards in addition to whichever analog jack/HAT card is active, and `"default"` can
+resolve to an HDMI output. Opening an HDMI audio device fails (with an
+unhelpful/non-standard error) when no display is attached or it doesn't support the
+requested format, which is exactly the failure mode observed.
+
+**Decision.** Add `roles/snapclient/tasks/resolve_soundcard.yml`, run from
+`configure.yml` before the systemd unit is written. When `ms_soundcard` isn't already
+set (persisted/manual override wins) and no reboot is pending (so the card is expected
+to physically exist), it runs `aplay -l`, picks the first card line that is **not**
+`vc4hdmi*`, extracts its ALSA card id, and sets
+`ms_soundcard: "plughw:CARD=<id>,DEV=0"`. `plughw` (rather than `hw`) lets ALSA convert
+rate/format/channels transparently, so it doesn't matter if the hardware's native
+format differs from what snapclient streams. If no non-HDMI card is found, it logs a
+warning and leaves snapclient on `"default"` (unchanged behavior, not a regression).
+
+**Consequences.**
+- Onboard jack and every supported HiFiBerry HAT now get an unambiguous, explicit ALSA
+  target instead of relying on card ordering/`"default"` resolution.
+- The resolved value is persisted in `config.yml` like any other answer (ADR-0007), so
+  it's computed once and reused idempotently.
+- Assumes at most one non-HDMI playback card is present at a time, which matches this
+  tool's model (onboard audio is disabled in the boot config whenever a HAT overlay is
+  set — see `apply_overlay.yml`). A user with additional third-party sound cards should
+  set `ms_soundcard` manually in `/etc/multiroom-speaker/config.yml`.
+

@@ -1,0 +1,58 @@
+---
+# Resolve the ALSA device snapclient should play to explicitly, instead of
+# relying on the ambiguous "default" PCM. On a Raspberry Pi, "default" can
+# resolve to an HDMI output (vc4-hdmi), which fails to open when no display
+# is attached (or doesn't support the requested format) — this caused
+# snapclient to crash-loop with "Can't open default, error: Unknown error
+# 524". See ADR-0015.
+#
+# Only runs when ms_soundcard isn't already set (persisted/manual override
+# wins) and the resolved audio card is expected to physically exist this run
+# (no pending reboot).
+
+- name: List ALSA playback devices
+  ansible.builtin.command:
+    cmd: aplay -l
+  changed_when: false
+  failed_when: false
+  register: _aplay
+  when:
+    - (ms_soundcard | default('')) | length == 0
+    - not (ms_reboot_required | default(false) | bool)
+
+- name: Identify the non-HDMI ALSA card line
+  ansible.builtin.set_fact:
+    _ms_alsa_card_lines: "{{ _aplay.stdout_lines | default([]) | select('match', '^card [0-9]+:') | reject('search', 'vc4hdmi') | list }}"
+  when:
+    - (ms_soundcard | default('')) | length == 0
+    - not (ms_reboot_required | default(false) | bool)
+
+- name: Extract the ALSA card id
+  ansible.builtin.set_fact:
+    _ms_alsa_card_id: "{{ _ms_alsa_card_lines[0] | regex_replace('^card [0-9]+: ([^ ]+).*$', '\\1') }}"
+  when:
+    - (ms_soundcard | default('')) | length == 0
+    - not (ms_reboot_required | default(false) | bool)
+    - _ms_alsa_card_lines | default([]) | length > 0
+
+- name: Set the ALSA output device for snapclient
+  # plughw (not hw) lets ALSA transparently convert rate/format/channels, so
+  # snapclient's stream (e.g. 48000:16:2) plays even if the hardware prefers
+  # something else.
+  ansible.builtin.set_fact:
+    ms_soundcard: "plughw:CARD={{ _ms_alsa_card_id }},DEV=0"
+  when:
+    - (ms_soundcard | default('')) | length == 0
+    - (_ms_alsa_card_id | default('')) | length > 0
+
+- name: Warn if no specific ALSA playback device could be resolved
+  ansible.builtin.debug:
+    msg: >-
+      Could not find a specific (non-HDMI) ALSA playback device. snapclient
+      will fall back to the ALSA "default" device, which may fail to open
+      (e.g. if it resolves to an HDMI output with no display attached).
+      Set ms_soundcard manually in {{ ms_config_path }} if this happens.
+  when:
+    - (ms_soundcard | default('')) | length == 0
+    - (_ms_alsa_card_id | default('')) | length == 0
+    - not (ms_reboot_required | default(false) | bool)

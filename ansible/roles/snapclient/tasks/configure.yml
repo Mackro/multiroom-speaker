@@ -8,6 +8,9 @@
          else (ms_room_name if (ms_room_name | default('')) | length > 0
                else ansible_hostname) }}
 
+- name: Resolve the ALSA output device (avoid the ambiguous "default")
+  ansible.builtin.import_tasks: resolve_soundcard.yml
+
 - name: Write /etc/default/snapclient
   ansible.builtin.template:
     src: snapclient.default.j2
