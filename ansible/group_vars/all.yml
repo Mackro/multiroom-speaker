@@ -6,6 +6,10 @@
 # Where first-run answers are stored so re-runs are non-interactive.
 ms_config_path: /etc/multiroom-speaker/config.yml
 
+# Where ansible/detect.yml writes its non-interactive detection results for
+# bootstrap.sh to read before prompting (see ADR-0013). Ephemeral by design.
+ms_detect_output: /run/multiroom-speaker-detect.env
+
 # Path to the Raspberry Pi boot config on Bookworm. The role falls back to the
 # legacy /boot/config.txt automatically if the firmware path does not exist.
 ms_boot_config: /boot/firmware/config.txt

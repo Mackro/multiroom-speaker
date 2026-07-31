@@ -1,0 +1,39 @@
+---
+# multiroom-speaker — non-interactive detection pass.
+#
+# Run by bootstrap.sh before site.yml. Never prompts and never changes system
+# state: it only gathers facts, tries auto-detection/mDNS discovery, and
+# writes the results so bootstrap.sh can prompt (on a real controlling
+# terminal) for anything still unresolved, then re-invoke site.yml with the
+# answers as --extra-vars. See ADR-0013 for why Ansible tasks never prompt
+# directly.
+
+- name: Detect audio hardware and Snapcast server (no prompts, no changes)
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Load persisted configuration if it exists
+      ansible.builtin.include_vars:
+        file: "{{ ms_config_path }}"
+      when: ms_config_path is exists
+
+  tasks:
+    - name: Detect audio hardware
+      ansible.builtin.import_tasks: roles/audio_hardware/tasks/detect.yml
+
+    - name: Resolve which card would be used (persisted/auto, no prompt)
+      ansible.builtin.import_tasks: roles/audio_hardware/tasks/resolve_card.yml
+
+    - name: Locate the Snapcast server (persisted/mDNS, no prompt)
+      ansible.builtin.import_tasks: roles/snapclient/tasks/resolve_host.yml
+
+    - name: Write detection results for bootstrap.sh
+      ansible.builtin.template:
+        src: detect.env.j2
+        dest: "{{ ms_detect_output }}"
+        owner: root
+        group: root
+        mode: "0600"

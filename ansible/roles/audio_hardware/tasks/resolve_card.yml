@@ -1,0 +1,29 @@
+---
+# Non-interactive resolution of which audio card to use:
+#   1. A persisted/overridden ms_audio_card wins (non-interactive re-runs).
+#   2. Otherwise adopt the auto-detected card when detection was confident.
+#   3. Otherwise ms_audio_card stays empty and ms_need_card_prompt is set, so the
+#      caller (bootstrap.sh, via ansible/detect.yml) can prompt with a real
+#      controlling terminal and re-invoke with -e ms_audio_card=... (see
+#      ADR-0013). This file never prompts and never fails.
+
+- name: Adopt auto-detected card when none is configured
+  ansible.builtin.set_fact:
+    ms_audio_card: "{{ ms_detected_card }}"
+  when:
+    - (ms_audio_card | default('')) | length == 0
+    - (ms_detected_card | default('')) | length > 0
+
+- name: Decide whether an interactive card selection is needed
+  ansible.builtin.set_fact:
+    ms_need_card_prompt: "{{ (ms_audio_card | default('')) | length == 0 }}"
+
+- name: Build the card selection menu text
+  ansible.builtin.set_fact:
+    ms_card_menu_text: |-
+      Select the audio hardware connected to this Pi:
+      {% for key in ms_card_menu_order %}
+      {{ loop.index }}) {{ ms_supported_cards[key].label if key in ms_supported_cards else 'Other / enter a dtoverlay name manually' }}
+      {% endfor %}
+      Enter number [1-{{ ms_card_menu_order | length }}]
+  when: ms_need_card_prompt | bool

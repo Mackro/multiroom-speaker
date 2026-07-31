@@ -1,84 +1,34 @@
 ---
-# Resolve which audio card to use:
+# Resolve which audio card to use. All prompting happens in bootstrap.sh, not
+# here: Ansible task execution runs in a detached session with no controlling
+# terminal (confirmed by real-hardware failures of both ansible.builtin.pause
+# and a plain `read` in a shell task), so this file never prompts and never
+# spawns a subprocess to read input. See ADR-0013.
+#
+# Order of precedence:
 #   1. A persisted/overridden ms_audio_card wins (non-interactive re-runs).
-#   2. Otherwise use auto-detection when confident.
-#   3. Otherwise prompt with a menu (first run, EEPROM-less cards).
-# Always allow a manual overlay override.
+#   2. Otherwise the auto-detected card, when confident.
+#   3. Otherwise ms_audio_card / ms_audio_overlay must arrive via --extra-vars,
+#      set by bootstrap.sh after prompting on a real terminal.
 
-- name: Adopt auto-detected card when none is configured
-  ansible.builtin.set_fact:
-    ms_audio_card: "{{ ms_detected_card }}"
-  when:
-    - (ms_audio_card | default('')) | length == 0
-    - (ms_detected_card | default('')) | length > 0
+- name: Resolve which card to use (persisted/auto, no prompt)
+  ansible.builtin.import_tasks: resolve_card.yml
 
-- name: Decide whether an interactive card selection is needed
-  ansible.builtin.set_fact:
-    ms_need_card_prompt: "{{ (ms_audio_card | default('')) | length == 0 }}"
-
-- name: Build the card selection menu
-  ansible.builtin.set_fact:
-    ms_card_menu_text: |-
-      {{ '' }}
-      Select the audio hardware connected to this Pi:
-      {% for key in ms_card_menu_order %}
-      {{ loop.index }}) {{ ms_supported_cards[key].label if key in ms_supported_cards else 'Other / enter a dtoverlay name manually' }}
-      {% endfor %}
-      Enter number [1-{{ ms_card_menu_order | length }}]
-  when: ms_need_card_prompt | bool
-
-- name: Show the audio hardware menu
-  ansible.builtin.debug:
-    msg: "{{ ms_card_menu_text }}"
-  when: ms_need_card_prompt | bool
-
-- name: Prompt for the audio hardware
-  # ansible.builtin.pause uses termios/tty ioctls that fail with
-  # "Inappropriate ioctl for device" on many real terminals (a long-standing,
-  # still-open ansible-core bug). A plain read from the controlling terminal
-  # avoids those ioctl calls entirely.
-  ansible.builtin.shell:
-    cmd: read -r REPLY < /dev/tty && printf '%s' "$REPLY"
-    executable: /bin/bash
-  register: _card_choice
-  changed_when: false
-  become: false
-  when: ms_need_card_prompt | bool
-
-- name: Fail on an out-of-range selection
+- name: Fail if a card still needs to be chosen
   ansible.builtin.fail:
-    msg: "Invalid selection '{{ _card_choice.stdout | default('') }}'. Re-run and choose 1-{{ ms_card_menu_order | length }}."
-  when:
-    - ms_need_card_prompt | bool
-    - not (_card_choice.stdout is defined
-           and (_card_choice.stdout | trim | int) >= 1
-           and (_card_choice.stdout | trim | int) <= (ms_card_menu_order | length))
-
-- name: Resolve the selected card key
-  ansible.builtin.set_fact:
-    ms_audio_card: "{{ ms_card_menu_order[(_card_choice.stdout | trim | int) - 1] }}"
+    msg: >-
+      No audio card is configured and none could be auto-detected.
+      Run bootstrap.sh directly (not ansible-playbook on its own) so it can
+      prompt you, or pass -e ms_audio_card=<key> (see ansible/group_vars/all.yml
+      for valid keys).
   when: ms_need_card_prompt | bool
 
-- name: Show the manual overlay prompt
-  ansible.builtin.debug:
-    msg: "Enter the dtoverlay name to use (e.g. hifiberry-dac):"
-  when: ms_audio_card == 'manual'
-
-- name: Prompt for a manual dtoverlay name
-  ansible.builtin.shell:
-    cmd: read -r REPLY < /dev/tty && printf '%s' "$REPLY"
-    executable: /bin/bash
-  register: _manual_overlay
-  changed_when: false
-  become: false
-  when: ms_audio_card == 'manual'
-
-- name: Set the manual overlay
-  ansible.builtin.set_fact:
-    ms_audio_overlay: "{{ _manual_overlay.stdout | trim }}"
+- name: Fail if 'manual' was chosen but no overlay name was supplied
+  ansible.builtin.fail:
+    msg: "ms_audio_card is 'manual' but ms_audio_overlay is empty. Pass -e ms_audio_overlay=<dtoverlay-name>."
   when:
     - ms_audio_card == 'manual'
-    - _manual_overlay.stdout is defined
+    - (ms_audio_overlay | default('')) | length == 0
 
 - name: Derive the overlay for a known card
   ansible.builtin.set_fact:

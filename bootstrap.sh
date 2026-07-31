@@ -110,7 +110,9 @@ fi
 # Run the playbook locally.
 # ---------------------------------------------------------------------------
 PLAYBOOK="$INSTALL_DIR/ansible/site.yml"
+DETECT_PLAYBOOK="$INSTALL_DIR/ansible/detect.yml"
 INVENTORY="$INSTALL_DIR/ansible/inventory.ini"
+DETECT_OUTPUT="/run/multiroom-speaker-detect.env"
 [ -f "$PLAYBOOK" ] || die "Playbook not found at $PLAYBOOK"
 
 ANSIBLE_ARGS=(
@@ -121,18 +123,57 @@ if [ -n "$TAGS" ]; then
   ANSIBLE_ARGS+=(--tags "$TAGS")
 fi
 
-log "Running Ansible playbook..."
-cd "$INSTALL_DIR/ansible"
+ANSIBLE_ENV=(env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False)
 
-# First-run prompts need a real terminal. When the script is piped (curl | bash)
-# stdin is the pipe, so attach /dev/tty for the playbook if one is available.
-# ANSIBLE_STDOUT_CALLBACK=default keeps the changed/ok summary visible.
-if [ -r /dev/tty ]; then
-  $SUDO env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False \
-    ansible-playbook "${ANSIBLE_ARGS[@]}" "$PLAYBOOK" < /dev/tty
-else
-  $SUDO env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False \
-    ansible-playbook "${ANSIBLE_ARGS[@]}" "$PLAYBOOK"
+# ---------------------------------------------------------------------------
+# Detection pass: gather facts and try auto-detection / mDNS discovery
+# without prompting or changing anything. Ansible module execution runs in a
+# detached session with no controlling terminal, so it cannot reliably read
+# interactive input (this previously failed with both ansible.builtin.pause
+# and a `read` in a shell task — see ADR-0013). Any prompting needed happens
+# here in bootstrap.sh instead, which does have a real controlling terminal.
+# ---------------------------------------------------------------------------
+log "Checking audio hardware and Snapcast server discovery..."
+$SUDO "${ANSIBLE_ENV[@]}" ansible-playbook -i "$INVENTORY" --connection local \
+  -e "ms_detect_output=$DETECT_OUTPUT" "$DETECT_PLAYBOOK"
+
+NEED_CARD_PROMPT=false
+MA_HOST_NEEDED=false
+CARD_KEYS=""
+CARD_MENU_TEXT=""
+# shellcheck disable=SC1090
+source <($SUDO cat "$DETECT_OUTPUT")
+
+EXTRA_VARS=()
+
+if [ "$NEED_CARD_PROMPT" = "true" ]; then
+  [ -r /dev/tty ] || die "Audio hardware could not be auto-detected and no terminal is available to ask. Re-run this script interactively."
+  echo ""
+  echo "$CARD_MENU_TEXT"
+  read -rp "> " CARD_NUM < /dev/tty
+  IFS=',' read -ra _CARD_KEY_ARR <<< "$CARD_KEYS"
+  if ! [[ "$CARD_NUM" =~ ^[0-9]+$ ]] || [ "$CARD_NUM" -lt 1 ] || [ "$CARD_NUM" -gt "${#_CARD_KEY_ARR[@]}" ]; then
+    die "Invalid selection '$CARD_NUM'. Re-run and choose 1-${#_CARD_KEY_ARR[@]}."
+  fi
+  CARD_CHOICE_KEY="${_CARD_KEY_ARR[$((CARD_NUM - 1))]}"
+  EXTRA_VARS+=(-e "ms_audio_card=$CARD_CHOICE_KEY")
+  if [ "$CARD_CHOICE_KEY" = "manual" ]; then
+    read -rp "Enter the dtoverlay name to use (e.g. hifiberry-dac): " MANUAL_OVERLAY < /dev/tty
+    EXTRA_VARS+=(-e "ms_audio_overlay=$MANUAL_OVERLAY")
+  fi
 fi
 
+if [ "$MA_HOST_NEEDED" = "true" ]; then
+  [ -r /dev/tty ] || die "Could not auto-discover the Snapcast server and no terminal is available to ask. Re-run this script interactively."
+  echo ""
+  echo "Could not auto-discover the Snapcast server."
+  read -rp "Enter the Music Assistant host (IP address or hostname, e.g. 192.168.1.10 or homeassistant.local): " MA_HOST_ANSWER < /dev/tty
+  EXTRA_VARS+=(-e "ms_ma_host=$MA_HOST_ANSWER")
+fi
+
+log "Running Ansible playbook..."
+cd "$INSTALL_DIR/ansible"
+$SUDO "${ANSIBLE_ENV[@]}" ansible-playbook "${ANSIBLE_ARGS[@]}" "${EXTRA_VARS[@]}" "$PLAYBOOK"
+
 log "Done. If the audio overlay changed, a reboot may be required (see messages above)."
+

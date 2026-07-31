@@ -235,7 +235,7 @@ projects.
 
 ---
 
-## ADR-0012: Interactive prompts use a raw `read` from `/dev/tty`, not `ansible.builtin.pause`
+## ADR-0012 (superseded by ADR-0013): Interactive prompts use a raw `read` from `/dev/tty`, not `ansible.builtin.pause`
 
 **Context.** On real Raspberry Pi hardware, `ansible.builtin.pause` (used to prompt for
 audio hardware selection, a manual overlay name, and the Music Assistant host) failed
@@ -245,19 +245,57 @@ real terminal setups (SSH sessions, `become`, or non-standard TTYs), regardless 
 whether input is actually redirected. It affects modern ansible-core versions and has
 no reliable, general workaround upstream.
 
-**Decision.** Do not use `ansible.builtin.pause` for interactive input. Instead, print
-the prompt text with `ansible.builtin.debug`, then read the answer with a plain
-`ansible.builtin.shell` task that runs `read -r REPLY < /dev/tty && printf '%s' "$REPLY"`
-and register `.stdout`. This performs only a basic `open()`/`read()` on the controlling
-terminal — no `termios`/ioctl calls — which is far more portable. These prompt tasks
-also set `become: false`, since reading user input never needs root and keeps them
-running as the invoking user.
+**Decision (superseded).** Do not use `ansible.builtin.pause` for interactive input.
+Instead, print the prompt text with `ansible.builtin.debug`, then read the answer with
+a plain `ansible.builtin.shell` task that runs
+`read -r REPLY < /dev/tty && printf '%s' "$REPLY"` and register `.stdout`.
+
+**Why this was superseded.** On the same hardware, this failed too, with a different
+error: `/bin/bash: line 1: /dev/tty: No such device or address` (`ENXIO`, not
+`ENOTTY`). Unlike `pause` (which runs as an action plugin directly on the controller),
+`shell`/`command` tasks execute via the connection plugin's module subprocess, which
+Ansible runs in its own detached session for process-group/timeout handling — that
+subprocess has **no controlling terminal at all**, so `/dev/tty` cannot be opened at
+any level (`become` or not). This confirmed no Ansible *task* (of any kind) can
+reliably do interactive terminal I/O. See ADR-0013 for the actual fix.
+
+---
+
+## ADR-0013: All interactive prompting moved out of Ansible and into `bootstrap.sh`
+
+**Context.** ADR-0012 and its predecessor both tried to make an Ansible task read
+from the terminal, and both failed on real Raspberry Pi hardware for different,
+fundamental reasons (see ADR-0012's "why superseded" note). The common thread: Ansible
+task execution — whether an action plugin like `pause` or a module subprocess like
+`shell` — cannot reliably access the real controlling terminal. `bootstrap.sh`,
+however, runs as a plain shell script directly in the user's terminal (or with
+`/dev/tty` available even under `curl | bash`), so it can prompt reliably.
+
+**Decision.** Ansible tasks never prompt. Instead:
+- A new lightweight playbook, `ansible/detect.yml`, runs first: it gathers facts,
+  auto-detects the audio card, and tries mDNS discovery of the Snapcast server —
+  read-only, no prompts, no system changes — then writes the results to a dotenv-style
+  file (`ms_detect_output`, default `/run/multiroom-speaker-detect.env`).
+- `bootstrap.sh` runs `detect.yml`, sources that file, and if anything is still
+  unresolved (`NEED_CARD_PROMPT` / `MA_HOST_NEEDED`), prompts the user with plain bash
+  `read -rp ... < /dev/tty`.
+- `bootstrap.sh` then runs the main `ansible/site.yml` play, passing any answers it
+  collected as `--extra-vars` (`ms_audio_card`, `ms_audio_overlay`, `ms_ma_host`).
+- The role task files (`audio_hardware/tasks/prompt.yml`,
+  `snapclient/tasks/discover.yml`) now only resolve persisted/auto-detected/extra-var
+  values; if a value is still missing when they run, they `fail` with a message
+  pointing back at `bootstrap.sh` instead of trying to prompt.
 
 **Consequences.**
-- Prompts work reliably across SSH sessions, `curl | bash` bootstraps, and `become`.
-- Slightly more verbose task files (a `debug` + `shell` pair instead of one `pause`
-  task) in `roles/audio_hardware/tasks/prompt.yml` and
-  `roles/snapclient/tasks/discover.yml`.
-- Still requires a real controlling terminal (`/dev/tty`) to be available, consistent
-  with the existing requirement that first-run installs are interactive.
+- Prompting is now done the same way as any other robust `curl | bash` installer
+  (plain `read` in the top-level script), sidestepping Ansible's terminal-access
+  limitations entirely.
+- `bootstrap.sh` grew a detection/prompt/re-invoke phase; slightly more moving parts,
+  but each piece (detect playbook, dotenv handoff, prompt, extra-vars) is simple and
+  independently testable.
+- Card-menu text and valid keys are rendered once by Ansible (from
+  `ms_supported_cards` / `ms_card_menu_order` in `group_vars/all.yml`) and consumed by
+  bash, so the two stay in sync without duplicating the catalogue in bash.
+- Re-runs with a fully persisted config (`ms_audio_card` and `ms_ma_host` both set)
+  never prompt, consistent with ADR-0007.
 

@@ -11,12 +11,9 @@ curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/boot
 > You can also clone the repo and run `sudo ./bootstrap.sh` locally.
 >
 > **First run is interactive** (it may ask which audio HAT you have and where Music
-> Assistant lives). If you pipe the script, use process substitution so the prompts can
-> reach your keyboard:
->
-> ```bash
-> bash <(curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/bootstrap.sh)
-> ```
+> Assistant lives). Prompts always read directly from `/dev/tty`, so plain
+> `curl | bash` works fine as long as you run it from a real interactive terminal
+> (not cron, CI, or another fully non-interactive context).
 >
 > Re-runs are non-interactive, so `curl … | bash` is fine after the first setup.
 

@@ -1,0 +1,33 @@
+---
+# Non-interactive resolution of the Music Assistant / Snapcast server host:
+#   1. A persisted/overridden ms_ma_host wins (non-interactive re-runs).
+#   2. Otherwise try mDNS auto-discovery.
+# Leaves ms_ma_host empty if neither resolves it; never prompts, never fails.
+# See ADR-0013 for why prompting was moved out of Ansible task execution.
+
+- name: Discover the Snapcast server via mDNS
+  ansible.builtin.command:
+    cmd: avahi-browse -trp _snapcast._tcp
+  changed_when: false
+  failed_when: false
+  register: _avahi
+  when: (ms_ma_host | default('')) | length == 0
+
+- name: Extract resolved IPv4 records from mDNS
+  ansible.builtin.set_fact:
+    _snap_records: "{{ _avahi.stdout_lines | default([]) | select('match', '^=;.*;IPv4;') | list }}"
+  when: (ms_ma_host | default('')) | length == 0
+
+- name: Set the server host from the first discovered record
+  ansible.builtin.set_fact:
+    ms_ma_host: "{{ (_snap_records[0].split(';'))[7] }}"
+  when:
+    - (ms_ma_host | default('')) | length == 0
+    - _snap_records | default([]) | length > 0
+
+- name: Report the discovered server
+  ansible.builtin.debug:
+    msg: "Discovered Snapcast server at {{ ms_ma_host }}"
+  when:
+    - (ms_ma_host | default('')) | length > 0
+    - _snap_records | default([]) | length > 0
