@@ -8,13 +8,13 @@
 # provisioning playbook locally. Safe to re-run: it only changes what is out of date.
 #
 # Usage:
-#   curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/main/bootstrap.sh | bash
+#   curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/bootstrap.sh | bash
 # or, from a local clone:
 #   sudo ./bootstrap.sh
 #
 # Environment overrides (optional):
 #   REPO_URL   Git URL to clone (default: this repo on GitHub)
-#   REPO_REF   Git branch/tag to check out (default: main)
+#   REPO_REF   Git branch/tag to check out (default: master)
 #   INSTALL_DIR  Where to place the repo (default: /opt/multiroom-speaker)
 #   TAGS         Comma-separated Ansible tags to limit the run
 #   SKIP_UPDATE  If set to 1, do not git pull an existing checkout
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/Mackro/multiroom-speaker.git}"
-REPO_REF="${REPO_REF:-main}"
+REPO_REF="${REPO_REF:-master}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/multiroom-speaker}"
 TAGS="${TAGS:-}"
 SKIP_UPDATE="${SKIP_UPDATE:-0}"

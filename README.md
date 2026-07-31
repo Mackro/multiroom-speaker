@@ -5,7 +5,7 @@ command. Run the tool on each Pi and it installs and configures everything neede
 that Pi to play music, in sync with every other room, driven by **Music Assistant**.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/main/bootstrap.sh | bash
+curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/bootstrap.sh | bash
 ```
 
 > You can also clone the repo and run `sudo ./bootstrap.sh` locally.
@@ -15,7 +15,7 @@ curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/main/bootst
 > reach your keyboard:
 >
 > ```bash
-> bash <(curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/main/bootstrap.sh)
+> bash <(curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/bootstrap.sh)
 > ```
 >
 > Re-runs are non-interactive, so `curl … | bash` is fine after the first setup.
