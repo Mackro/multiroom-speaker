@@ -27,38 +27,58 @@
       Enter number [1-{{ ms_card_menu_order | length }}]
   when: ms_need_card_prompt | bool
 
+- name: Show the audio hardware menu
+  ansible.builtin.debug:
+    msg: "{{ ms_card_menu_text }}"
+  when: ms_need_card_prompt | bool
+
 - name: Prompt for the audio hardware
-  ansible.builtin.pause:
-    prompt: "{{ ms_card_menu_text }}"
+  # ansible.builtin.pause uses termios/tty ioctls that fail with
+  # "Inappropriate ioctl for device" on many real terminals (a long-standing,
+  # still-open ansible-core bug). A plain read from the controlling terminal
+  # avoids those ioctl calls entirely.
+  ansible.builtin.shell:
+    cmd: read -r REPLY < /dev/tty && printf '%s' "$REPLY"
+    executable: /bin/bash
   register: _card_choice
+  changed_when: false
+  become: false
   when: ms_need_card_prompt | bool
 
 - name: Fail on an out-of-range selection
   ansible.builtin.fail:
-    msg: "Invalid selection '{{ _card_choice.user_input | default('') }}'. Re-run and choose 1-{{ ms_card_menu_order | length }}."
+    msg: "Invalid selection '{{ _card_choice.stdout | default('') }}'. Re-run and choose 1-{{ ms_card_menu_order | length }}."
   when:
     - ms_need_card_prompt | bool
-    - not (_card_choice.user_input is defined
-           and (_card_choice.user_input | trim | int) >= 1
-           and (_card_choice.user_input | trim | int) <= (ms_card_menu_order | length))
+    - not (_card_choice.stdout is defined
+           and (_card_choice.stdout | trim | int) >= 1
+           and (_card_choice.stdout | trim | int) <= (ms_card_menu_order | length))
 
 - name: Resolve the selected card key
   ansible.builtin.set_fact:
-    ms_audio_card: "{{ ms_card_menu_order[(_card_choice.user_input | trim | int) - 1] }}"
+    ms_audio_card: "{{ ms_card_menu_order[(_card_choice.stdout | trim | int) - 1] }}"
   when: ms_need_card_prompt | bool
 
+- name: Show the manual overlay prompt
+  ansible.builtin.debug:
+    msg: "Enter the dtoverlay name to use (e.g. hifiberry-dac):"
+  when: ms_audio_card == 'manual'
+
 - name: Prompt for a manual dtoverlay name
-  ansible.builtin.pause:
-    prompt: "Enter the dtoverlay name to use (e.g. hifiberry-dac)"
+  ansible.builtin.shell:
+    cmd: read -r REPLY < /dev/tty && printf '%s' "$REPLY"
+    executable: /bin/bash
   register: _manual_overlay
+  changed_when: false
+  become: false
   when: ms_audio_card == 'manual'
 
 - name: Set the manual overlay
   ansible.builtin.set_fact:
-    ms_audio_overlay: "{{ _manual_overlay.user_input | trim }}"
+    ms_audio_overlay: "{{ _manual_overlay.stdout | trim }}"
   when:
     - ms_audio_card == 'manual'
-    - _manual_overlay.user_input is defined
+    - _manual_overlay.stdout is defined
 
 - name: Derive the overlay for a known card
   ansible.builtin.set_fact:

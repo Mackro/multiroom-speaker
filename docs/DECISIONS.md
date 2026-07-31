@@ -233,3 +233,31 @@ projects.
 - Does not relicense any third-party software; those retain their own licenses (e.g.
   Snapcast is GPL-3.0 and is downloaded from upstream, not redistributed here).
 
+---
+
+## ADR-0012: Interactive prompts use a raw `read` from `/dev/tty`, not `ansible.builtin.pause`
+
+**Context.** On real Raspberry Pi hardware, `ansible.builtin.pause` (used to prompt for
+audio hardware selection, a manual overlay name, and the Music Assistant host) failed
+with `[Errno 25] Inappropriate ioctl for device`. This is a known, still-open
+ansible-core bug: `pause` performs raw `termios`/`tty` ioctl calls that fail in many
+real terminal setups (SSH sessions, `become`, or non-standard TTYs), regardless of
+whether input is actually redirected. It affects modern ansible-core versions and has
+no reliable, general workaround upstream.
+
+**Decision.** Do not use `ansible.builtin.pause` for interactive input. Instead, print
+the prompt text with `ansible.builtin.debug`, then read the answer with a plain
+`ansible.builtin.shell` task that runs `read -r REPLY < /dev/tty && printf '%s' "$REPLY"`
+and register `.stdout`. This performs only a basic `open()`/`read()` on the controlling
+terminal — no `termios`/ioctl calls — which is far more portable. These prompt tasks
+also set `become: false`, since reading user input never needs root and keeps them
+running as the invoking user.
+
+**Consequences.**
+- Prompts work reliably across SSH sessions, `curl | bash` bootstraps, and `become`.
+- Slightly more verbose task files (a `debug` + `shell` pair instead of one `pause`
+  task) in `roles/audio_hardware/tasks/prompt.yml` and
+  `roles/snapclient/tasks/discover.yml`.
+- Still requires a real controlling terminal (`/dev/tty`) to be available, consistent
+  with the existing requirement that first-run installs are interactive.
+

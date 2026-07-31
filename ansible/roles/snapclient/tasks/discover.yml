@@ -29,21 +29,32 @@
     - (ms_ma_host | default('')) | length > 0
     - _snap_records | default([]) | length > 0
 
+- name: Show the Music Assistant host prompt
+  ansible.builtin.debug:
+    msg:
+      - "Could not auto-discover the Snapcast server."
+      - "Enter the Music Assistant host (IP address or hostname, e.g. 192.168.1.10 or homeassistant.local):"
+  when: (ms_ma_host | default('')) | length == 0
+
 - name: Prompt for the Music Assistant / Snapcast server host
-  ansible.builtin.pause:
-    prompt: |-
-      {{ '' }}
-      Could not auto-discover the Snapcast server.
-      Enter the Music Assistant host (IP address or hostname, e.g. 192.168.1.10 or homeassistant.local)
+  # ansible.builtin.pause uses termios/tty ioctls that fail with
+  # "Inappropriate ioctl for device" on many real terminals (a long-standing,
+  # still-open ansible-core bug). A plain read from the controlling terminal
+  # avoids those ioctl calls entirely.
+  ansible.builtin.shell:
+    cmd: read -r REPLY < /dev/tty && printf '%s' "$REPLY"
+    executable: /bin/bash
   register: _ma_host_input
+  changed_when: false
+  become: false
   when: (ms_ma_host | default('')) | length == 0
 
 - name: Set the server host from the prompt
   ansible.builtin.set_fact:
-    ms_ma_host: "{{ _ma_host_input.user_input | trim }}"
+    ms_ma_host: "{{ _ma_host_input.stdout | trim }}"
   when:
     - (ms_ma_host | default('')) | length == 0
-    - _ma_host_input.user_input is defined
+    - _ma_host_input.stdout is defined
 
 - name: Ensure a server host was determined
   ansible.builtin.fail:
