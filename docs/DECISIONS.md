@@ -299,3 +299,35 @@ however, runs as a plain shell script directly in the user's terminal (or with
 - Re-runs with a fully persisted config (`ms_audio_card` and `ms_ma_host` both set)
   never prompt, consistent with ADR-0007.
 
+---
+
+## ADR-0014: Don't start snapclient in the same run that requires a reboot
+
+**Context.** On real hardware, the first run that both selects a DAC/AMP HAT (or
+switches on/off onboard audio) and installs snapclient hit
+`Job for snapclient.service failed because start of the service was attempted too
+often` (systemd's start-limit). Cause: changing `ms_audio_overlay` edits
+`/boot/firmware/config.txt`, but the new/removed ALSA device only exists after a
+reboot (per ADR: this tool never reboots silently). The `snapclient` role, in the same
+run, still tried to enable *and start* the service immediately; it crash-looped
+against the not-yet-available audio device until systemd refused further attempts —
+which then made the `ansible.builtin.systemd` restart task itself fail non-idempotently.
+
+**Decision.** In `roles/snapclient/tasks/configure.yml` and
+`roles/snapclient/handlers/main.yml`, split "enable" from "start/restart": the service
+is always enabled, but starting/restarting is skipped whenever `ms_reboot_required` is
+true for the current run (with a debug message telling the user to reboot). Before any
+start/restart attempt, also run `systemctl reset-failed snapclient.service`
+(best-effort, ignored if it fails) to clear any crash-loop state left over from a prior
+attempt, so re-runs after the reboot succeed instead of being blocked by systemd's
+start-limit memory.
+
+**Consequences.**
+- The overlay-changing run finishes cleanly with a clear "reboot required, snapclient
+  will start automatically after reboot" message instead of a hard failure.
+- `ms_reboot_required` is a same-run fact (not persisted to `config.yml`); if the user
+  re-runs the tool again *without* rebooting after an overlay change, the guard no
+  longer applies (no new change is detected) and a start could be attempted before the
+  hardware is ready. The `reset-failed` step makes that recoverable, but the
+  recommended flow is still: reboot when told to, then re-run if needed.
+

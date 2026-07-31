@@ -1,6 +1,19 @@
 ---
+- name: reset snapclient failure state
+  ansible.builtin.command:
+    cmd: systemctl reset-failed snapclient.service
+  changed_when: false
+  failed_when: false
+  listen: restart snapclient
+  when: not (ms_reboot_required | default(false) | bool)
+
 - name: restart snapclient
   ansible.builtin.systemd:
     name: snapclient
     state: restarted
     daemon_reload: true
+  listen: restart snapclient
+  # Skipped when a reboot is pending (e.g. the audio overlay just changed):
+  # the ALSA device won't exist until after reboot, so restarting now would
+  # just crash-loop snapclient. It stays enabled and starts after the reboot.
+  when: not (ms_reboot_required | default(false) | bool)

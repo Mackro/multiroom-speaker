@@ -17,9 +17,36 @@
     mode: "0644"
   notify: restart snapclient
 
-- name: Enable and start the snapclient service
+- name: Enable the snapclient service
   ansible.builtin.systemd:
     name: snapclient
     enabled: true
-    state: started
     daemon_reload: true
+
+- name: Clear any previous crash-loop state before starting
+  # Best-effort: if a prior run hit systemd's start-limit (e.g. it tried to
+  # start before a required reboot applied a new audio overlay), the unit
+  # stays in a "failed" state that blocks further start attempts until this
+  # is cleared.
+  ansible.builtin.command:
+    cmd: systemctl reset-failed snapclient.service
+  changed_when: false
+  failed_when: false
+  when: not (ms_reboot_required | default(false) | bool)
+
+- name: Start the snapclient service
+  # Skipped when a reboot is still pending (e.g. the audio overlay just
+  # changed): the ALSA device won't exist until after reboot, so starting now
+  # would just crash-loop snapclient. It is already enabled above, so it will
+  # start automatically once the Pi reboots.
+  ansible.builtin.systemd:
+    name: snapclient
+    state: started
+  when: not (ms_reboot_required | default(false) | bool)
+
+- name: Note that snapclient will start after the pending reboot
+  ansible.builtin.debug:
+    msg: >-
+      Reboot required before snapclient can start (the audio overlay just
+      changed). It is enabled and will start automatically after you reboot.
+  when: ms_reboot_required | default(false) | bool
