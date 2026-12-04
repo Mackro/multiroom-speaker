@@ -36,28 +36,37 @@ ms_card_menu_order:
   - hifiberry-amp4
   - manual
 
-# Catalogue of supported cards -> overlay + human label. "onboard" uses no HAT
+# Catalogue of supported cards -> overlay + ALSA card id + human label.
+# alsa_card_id is the id ALSA assigns once the overlay is active (as shown by
+# `aplay -l`); it lets the output device be configured before the first reboot.
+# All HiFiBerry drivers name their card "snd_rpi_hifiberry_*", which ALSA
+# truncates to the 15-char id "sndrpihifiberry". "onboard" uses no HAT
 # overlay (relies on the built-in vc4 audio); it is only valid on Pis with a jack.
 ms_supported_cards:
   onboard:
     label: "Built-in 3.5mm headphone jack (Pi 4 / Pi 3 only)"
     overlay: ""          # no dtoverlay; keep dtparam=audio=on
+    alsa_card_id: "Headphones"
     onboard: true
   hifiberry-dacplus:
     label: "HiFiBerry DAC+ / DAC+ Pro / DAC2"
     overlay: "hifiberry-dacplus"
+    alsa_card_id: "sndrpihifiberry"
     onboard: false
   hifiberry-dac:
     label: "HiFiBerry DAC+ Zero / DAC+ Light / MiniAmp"
     overlay: "hifiberry-dac"
+    alsa_card_id: "sndrpihifiberry"
     onboard: false
   hifiberry-amp:
     label: "HiFiBerry AMP2 / AMP+"
     overlay: "hifiberry-amp"
+    alsa_card_id: "sndrpihifiberry"
     onboard: false
   hifiberry-amp4:
     label: "HiFiBerry AMP4"
     overlay: "hifiberry-amp4"
+    alsa_card_id: "sndrpihifiberry"
     onboard: false
 
 # ---------------------------------------------------------------------------
@@ -68,7 +77,8 @@ ms_supported_cards:
 ms_ma_host: ""
 # Name this client reports to Snapcast (defaults to the hostname if empty).
 ms_client_name: ""
-# ALSA output device snapclient plays to. Empty => snapclient default.
+# ALSA output device snapclient plays to. Empty => derived from the audio card
+# (plughw:CARD=<alsa_card_id>,DEV=0), or from `aplay -l` for "manual" cards.
 ms_soundcard: ""
 # Volume mixer mode: "software" (works everywhere) or "hardware".
 ms_mixer_mode: "software"

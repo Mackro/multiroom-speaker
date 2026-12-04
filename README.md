@@ -62,9 +62,11 @@ and [AGENTS.md](AGENTS.md) if you are an AI agent or developer extending the pro
 1. Installs base packages and enables I2C (needed by HiFiBerry cards).
 2. Detects the audio hardware (Pi model + HAT) and applies the correct device-tree
    overlay in `/boot/firmware/config.txt`. Falls back to an interactive menu if it
-   can't be detected, and always lets you override.
+   can't be detected, and always lets you override. Makes that card the ALSA
+   `default` device (`/etc/asound.conf`), so it is used instead of HDMI.
 3. Installs and configures the Snapcast client (`snapclient`), pointing it at your
-   Music Assistant host (auto-discovered via mDNS, or you are prompted once).
+   Music Assistant host (auto-discovered via mDNS, or you are prompted once) and
+   playing explicitly to your audio card (`-s plughw:CARD=<card>,DEV=0`).
 4. Optionally sets the hostname / room name.
 5. Saves your answers to `/etc/multiroom-speaker/config.yml` so **re-running the tool
    is non-interactive and only changes what is out of date** (idempotent).
@@ -81,6 +83,10 @@ and [AGENTS.md](AGENTS.md) if you are an AI agent or developer extending the pro
 | Other                                      | manual overlay entry |
 
 > The Raspberry Pi **Zero W has no analog jack**, so it always needs a DAC or AMP HAT.
+
+> **No PipeWire/PulseAudio needed.** snapclient plays straight to ALSA, so you don't
+> need `pipewire-alsa`. If you installed it as a workaround, you can remove it again
+> (`sudo apt remove pipewire-alsa`); the tool's `/etc/asound.conf` takes precedence anyway.
 
 ---
 
@@ -186,8 +192,10 @@ changes.
 # 1. Sound card present (after the reboot the tool may request)
 aplay -l
 
-# 2. Make noise directly
+# 2. Make noise directly (stop snapclient first; only one program can use the card)
+sudo systemctl stop snapclient
 speaker-test -c2 -twav -l1
+sudo systemctl start snapclient
 # or: aplay /usr/share/sounds/alsa/Front_Center.wav
 
 # 3. Snapclient running and connected

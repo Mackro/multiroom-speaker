@@ -365,6 +365,9 @@ warning and leaves snapclient on `"default"` (unchanged behavior, not a regressi
   tool's model (onboard audio is disabled in the boot config whenever a HAT overlay is
   set — see `apply_overlay.yml`). A user with additional third-party sound cards should
   set `ms_soundcard` manually in `/etc/multiroom-speaker/config.yml`.
+- **Amended by ADR-0017:** the `aplay -l` lookup was skipped whenever a reboot was
+  pending, which is always the case on a first run with a HAT, so `ms_soundcard` stayed
+  empty. The card id now comes from the card catalogue first.
 
 
 ---
@@ -393,3 +396,37 @@ Snapcast players for whole-house playback. No changes to the Pi roles.
   risk per MA's docs, go-librespot may not work for newer accounts, and Soloist
   discovery can be flaky on Home Assistant OS because of internal Docker networks
   (documented troubleshooting in the README).
+
+---
+
+## ADR-0017: Known ALSA card ids per card + system-wide ALSA default
+
+**Context.** On a Pi Zero 2 W with a HiFiBerry AMP, a fresh setup produced no sound:
+neither `speaker-test` nor snapclient played anything until the user installed
+`pipewire-alsa` and manually added `-s` to snapclient. Cause: the first run adds the HAT
+overlay, so a reboot is pending, and ADR-0015's `aplay -l` lookup was skipped (the card
+doesn't exist yet). `ms_soundcard` was persisted empty and everything used ALSA's
+`"default"` — card 0, which is HDMI (`vc4hdmi`) on that Pi. `pipewire-alsa` only "fixed"
+it by rerouting `"default"` through a per-user PipeWire session; that isn't available to
+the `snapclient` system service, adds a heavyweight dependency, and can hold the device.
+
+**Decision.**
+- Each `ms_supported_cards` entry declares its `alsa_card_id` (the id shown by
+  `aplay -l` once the overlay is active): `sndrpihifiberry` for all HiFiBerry cards
+  (their drivers name the card `snd_rpi_hifiberry_*`, which ALSA truncates to 15 alnum
+  chars), `Headphones` for the onboard jack. This is known before the reboot.
+- New `audio_hardware/tasks/alsa.yml` sets `ms_alsa_card_id` from the catalogue; for
+  `manual` cards it falls back to the first non-HDMI card in `aplay -l` (only when no
+  reboot is pending — otherwise re-run after rebooting). When `aplay -l` runs and the
+  expected id is missing, it warns.
+- It writes `/etc/asound.conf` making `pcm.!default`/`ctl.!default` the selected card
+  (via `plug`), so `speaker-test` and other ALSA tools work without `-D`. It takes
+  precedence over `pipewire-alsa`'s `conf.d` default if that is installed.
+- The snapclient role derives `ms_soundcard: plughw:CARD=<ms_alsa_card_id>,DEV=0` from
+  it (a persisted/manual `ms_soundcard` still wins). Do **not** install `pipewire-alsa`.
+
+**Consequences.**
+- First runs with a known HAT get a correct `-s` and ALSA default before the reboot;
+  existing installs with an empty `ms_soundcard` are fixed on the next re-run.
+- Adding a new board requires its `alsa_card_id` (see AGENTS.md).
+- Any pre-existing `/etc/asound.conf` is replaced (a backup is kept next to it).

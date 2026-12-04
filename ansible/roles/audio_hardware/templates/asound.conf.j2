@@ -1,0 +1,15 @@
+# Managed by multiroom-speaker. Do not edit by hand; change ms_audio_card /
+# ms_audio_overlay in {{ ms_config_path }} and re-run bootstrap.sh instead.
+#
+# Routes the ALSA "default" device to the selected audio hardware instead of
+# card 0 (often an HDMI output on a Raspberry Pi). "plug" converts
+# rate/format/channels as needed.
+pcm.!default {
+    type plug
+    slave.pcm "hw:CARD={{ ms_alsa_card_id }},DEV=0"
+}
+
+ctl.!default {
+    type hw
+    card "{{ ms_alsa_card_id }}"
+}

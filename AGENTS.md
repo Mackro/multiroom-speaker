@@ -19,7 +19,7 @@ bootstrap.sh  ->  installs ansible + git, pulls repo, runs ansible locally
 ansible/site.yml (connection: local, become: true)
       |
       +-- role: common          # base packages, enable I2C
-      +-- role: audio_hardware  # detect card -> device-tree overlay in /boot/firmware/config.txt + ALSA
+      +-- role: audio_hardware  # detect card -> device-tree overlay in /boot/firmware/config.txt + ALSA default (/etc/asound.conf)
       +-- role: snapclient      # install + configure snapclient, point at Music Assistant host
       +-- role: identity        # optional hostname / room name
 ```
@@ -53,9 +53,10 @@ every run, so re-runs are non-interactive and idempotent (ADR-0007).
 
 ## How to extend
 
-- **New DAC/AMP board:** add its detection signature and overlay mapping in
-  `ansible/roles/audio_hardware/` (tasks + defaults) and the table in README +
-  ADR-0005.
+- **New DAC/AMP board:** add its detection signature in
+  `ansible/roles/audio_hardware/tasks/detect.yml`, an `ms_supported_cards` entry
+  (overlay + `alsa_card_id` as shown by `aplay -l`) in `group_vars/all.yml`, and the
+  table in README + ADR-0005.
 - **AirPlay / Bluetooth per-Pi receiver (deferred, ADR-0006):** add a new role
   (`airplay` / `bluetooth`) gated by a variable, and document it. Keep it optional.
 - **Central multi-Pi provisioning:** add an alternate inventory + SSH-based play; do not

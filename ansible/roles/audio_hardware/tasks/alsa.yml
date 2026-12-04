@@ -1,0 +1,70 @@
+---
+# Resolve the ALSA card id of the selected audio hardware and make it the
+# system-wide ALSA "default" device. Without this, "default" is card 0, which on
+# a Pi with a HAT is usually an HDMI output (vc4hdmi): speaker-test and anything
+# else using "default" stays silent. See ADR-0017.
+#
+# Sets ms_alsa_card_id (used by the snapclient role for its -s option):
+#   1. Known cards: from ms_supported_cards[...].alsa_card_id. Works even before
+#      the reboot that activates a newly added overlay.
+#   2. "manual" cards: the first non-HDMI card in `aplay -l`, only when no reboot
+#      is pending (otherwise the card doesn't exist yet; re-run after rebooting).
+
+- name: Take the ALSA card id from the card catalogue
+  ansible.builtin.set_fact:
+    ms_alsa_card_id: "{{ ms_supported_cards[ms_audio_card].alsa_card_id | default('') }}"
+  when: ms_audio_card in ms_supported_cards
+
+- name: List ALSA playback devices
+  ansible.builtin.command:
+    cmd: aplay -l
+  changed_when: false
+  failed_when: false
+  register: _ms_aplay
+  when: not (ms_reboot_required | default(false) | bool)
+
+- name: Collect the ALSA card ids present right now
+  ansible.builtin.set_fact:
+    _ms_present_card_ids: >-
+      {{ _ms_aplay.stdout_lines | default([])
+         | select('match', '^card [0-9]+: ')
+         | map('regex_replace', '^card [0-9]+: ([^ ]+).*$', '\1')
+         | unique | list }}
+  when: not (ms_reboot_required | default(false) | bool)
+
+- name: Fall back to the first non-HDMI card for unknown/manual hardware
+  ansible.builtin.set_fact:
+    ms_alsa_card_id: "{{ _ms_present_card_ids | reject('search', '^vc4hdmi') | first }}"
+  when:
+    - (ms_alsa_card_id | default('')) | length == 0
+    - _ms_present_card_ids | default([]) | reject('search', '^vc4hdmi') | list | length > 0
+
+- name: Warn if the expected ALSA card is not present
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: expected ALSA card '{{ ms_alsa_card_id }}' was not found by
+      `aplay -l` (present: {{ _ms_present_card_ids | join(', ') or 'none' }}).
+      Check the HAT is seated and the overlay is right, or set ms_soundcard in
+      {{ ms_config_path }}.
+  when:
+    - (ms_alsa_card_id | default('')) | length > 0
+    - _ms_present_card_ids is defined
+    - ms_alsa_card_id not in _ms_present_card_ids
+
+- name: Make the selected card the system-wide ALSA default
+  ansible.builtin.template:
+    src: asound.conf.j2
+    dest: /etc/asound.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  when: (ms_alsa_card_id | default('')) | length > 0
+
+- name: Note that the ALSA default could not be configured yet
+  ansible.builtin.debug:
+    msg: >-
+      Could not determine the ALSA card for '{{ ms_audio_card }}' yet
+      {{ '(a reboot is pending)' if (ms_reboot_required | default(false) | bool) else '' }}.
+      Reboot if asked, then re-run the tool to finish audio configuration.
+  when: (ms_alsa_card_id | default('')) | length == 0
