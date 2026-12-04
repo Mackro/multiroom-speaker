@@ -27,7 +27,8 @@ project such as IoTSound/balenaSound.
 - MA has a **built-in Snapcast server**, so multi-room sync needs no separate server
   software — Pis are pure clients (see ADR-0002).
 - Spotify is controlled from the MA/HA UI, not the native Spotify app. Acceptable given
-  the unified-control requirement.
+  the unified-control requirement. (Amended by ADR-0016: MA's Spotify Connect plugin
+  optionally adds native Spotify-app control without changing this foundation.)
 - (D) IoTSound/balenaSound is unmaintained and image/balenaCloud-based, not a
   "run a script on Raspberry Pi OS" tool — rejected.
 - Mopidy (A) would also work and is closest to the article, but MA is a better fit given
@@ -365,3 +366,30 @@ warning and leaves snapclient on `"default"` (unchanged behavior, not a regressi
   set — see `apply_overlay.yml`). A user with additional third-party sound cards should
   set `ms_soundcard` manually in `/etc/multiroom-speaker/config.yml`.
 
+
+---
+
+## ADR-0016: Optional Spotify-app control via MA's Spotify Connect plugin
+
+**Context.** Searching/browsing Spotify inside the Music Assistant UI is noticeably
+slower than in the native Spotify app. The user wants to pick the speakers from the
+Spotify app's device picker (like a TV or other Spotify Connect device). ADR-0001
+accepted MA/HA-only control. Two ways to get native Spotify-app control:
+(A) Music Assistant's built-in **Spotify Connect plugin**, which advertises any MA
+player or group as a Spotify Connect device (engine: official Spotify Soloist or
+community go-librespot); (B) a per-Pi `librespot`/raspotify role.
+
+**Decision.** Use **(A)** as an **optional, documented, manual MA setting** (README
+"Optional: play from the Spotify app"). Recommend exposing an MA **sync group** of the
+Snapcast players for whole-house playback. No changes to the Pi roles.
+
+**Consequences.**
+- Audio path is unchanged (Spotify → MA → built-in Snapcast server → snapclients), so
+  multi-room sync is preserved; only control/browsing moves to the Spotify app.
+- Stays within ADR-0002: configured in MA, not automated by this tool.
+- (B) rejected: per-Pi librespot bypasses Snapcast, so rooms would not play in sync,
+  and feeding librespot into MA's built-in server is outside this project's scope.
+- Depends on MA/Spotify behavior outside our control: Soloist use is at the user's own
+  risk per MA's docs, go-librespot may not work for newer accounts, and Soloist
+  discovery can be flaky on Home Assistant OS because of internal Docker networks
+  (documented troubleshooting in the README).

@@ -48,7 +48,9 @@ curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/boot
   audio hardware configuration.
 - **Control** is from your Android phone via the Home Assistant app / Music Assistant
   dashboard (choose source, which rooms play, per-room volume). Snapdroid is used for
-  fine-tuning per-client latency.
+  fine-tuning per-client latency. Optionally, you can also pick your speakers straight
+  from the **Spotify app** via Spotify Connect (see
+  [Optional: play from the Spotify app](#optional-play-from-the-spotify-app-spotify-connect)).
 
 See [docs/DECISIONS.md](docs/DECISIONS.md) for the full rationale behind this design,
 and [AGENTS.md](AGENTS.md) if you are an AI agent or developer extending the project.
@@ -120,6 +122,53 @@ you set up once in Home Assistant:
 
 > Networking note: Home Assistant / Music Assistant and all Pi players must be on the
 > **same flat LAN** (no VLAN separation), because discovery and streaming rely on mDNS.
+
+### Optional: play from the Spotify app (Spotify Connect)
+
+Searching Spotify inside Music Assistant can be slow. Music Assistant's
+[Spotify Connect plugin](https://www.music-assistant.io/plugins/spotify-connect/)
+makes your speakers show up in the **Spotify app's device picker** (the speaker icon),
+next to devices such as your TV. You then browse and search in the Spotify app, and
+the audio still goes through Music Assistant and its Snapcast server to the Pis, in
+sync.
+
+Nothing changes on the Pis. All of this is set up in Music Assistant:
+
+1. **(Recommended) Create a group for whole-house playback**
+   *Settings → Players → Add group player*, choose the **Sync group** type, give it a
+   name (e.g. `Whole house`) and select your Snapcast players. A group is exposed to
+   Spotify as one device, so all rooms play together. Skip this if you only want to
+   pick individual rooms.
+2. **Add the plugin**
+   *Settings → Plugins → Add a plugin → Spotify Connect*. It only needs to be added once.
+3. **Choose a playback engine**
+   - **Spotify Soloist** (official, recommended by MA): the setup guides you through
+     creating a personal API key on Spotify's developer site (needs a Premium account).
+     MA downloads Soloist from Spotify's servers on your behalf. MA notes that
+     Spotify's terms don't clearly allow this use, so it is at your own risk.
+   - **go-librespot** (community): no API key needed, but it is intended for Premium
+     accounts created **before December 2024** and can break when Spotify changes
+     things.
+4. **Select which players appear in Spotify**
+   Open the plugin's settings and, under **Connected players**, tick each room and/or
+   the group from step 1. Each one is advertised as its own Spotify Connect device.
+   **Advertised device name** controls how they are named (default:
+   `Player name | Music Assistant`).
+5. **Play**
+   Open the Spotify app on a phone/computer **on the same network**, start playing
+   something, tap the speaker icon and choose the room or group.
+
+Good to know:
+
+- Picking another device in the Spotify app stops the MA player. Stopping playback in
+  MA releases the device in Spotify.
+- There can be a short delay between an action in the Spotify app and hearing it,
+  because of buffering across the Snapcast clients.
+- **Devices missing or stuck on "Connecting"?** Check that the phone is on the same
+  network as Home Assistant. On Home Assistant OS, Soloist also announces itself on
+  internal Docker networks the phone can't reach. Retry pairing from a different
+  device (phone vs. computer). If streaming still misbehaves, set **Bind to** under
+  MA's *Settings → Core → Streams* to the HA box's LAN IP.
 
 ---
 
