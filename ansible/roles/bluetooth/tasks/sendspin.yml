@@ -1,0 +1,105 @@
+---
+# Install `sendspin` (with a uv-managed Python, as Bookworm's 3.11 is too old)
+# and run `sendspin source` capturing the loopback. Music Assistant discovers
+# it via mDNS and lists it as a Live Input once paired (see README).
+
+- name: Install sendspin runtime dependencies
+  ansible.builtin.apt:
+    name:
+      - libportaudio2   # audio capture (python-sounddevice)
+      - libopenblas0    # numpy
+      - git             # uv installs the pinned sendspin commit from git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Set bridge install paths
+  ansible.builtin.set_fact:
+    _ms_uv_dir: "{{ ms_bt_install_dir }}/uv/{{ ms_uv_version }}"
+    _ms_sendspin_dir: "{{ ms_bt_install_dir }}/sendspin"
+    _ms_sendspin_wanted: "{{ ms_sendspin_spec }} | python {{ ms_sendspin_python }}"
+
+- name: Create install directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ ms_bt_install_dir }}/downloads"
+    - "{{ _ms_uv_dir }}"
+    - "{{ _ms_sendspin_dir }}"
+
+- name: Download uv (checksum-verified)
+  ansible.builtin.get_url:
+    url: "https://github.com/astral-sh/uv/releases/download/{{ ms_uv_version }}/uv-{{ ansible_architecture }}-unknown-linux-gnu.tar.gz"
+    dest: "{{ ms_bt_install_dir }}/downloads/uv-{{ ms_uv_version }}-{{ ansible_architecture }}.tar.gz"
+    checksum: "sha256:{{ ms_uv_sha256[ansible_architecture] }}"
+    mode: "0644"
+
+- name: Unpack uv
+  ansible.builtin.unarchive:
+    src: "{{ ms_bt_install_dir }}/downloads/uv-{{ ms_uv_version }}-{{ ansible_architecture }}.tar.gz"
+    dest: "{{ _ms_uv_dir }}"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    creates: "{{ _ms_uv_dir }}/uv"
+
+- name: Check the installed sendspin
+  ansible.builtin.stat:
+    path: "{{ _ms_sendspin_dir }}/bin/sendspin"
+  register: _ms_sendspin_bin
+
+- name: Read which sendspin version was installed last
+  ansible.builtin.slurp:
+    src: "{{ _ms_sendspin_dir }}/installed-spec"
+  register: _ms_sendspin_marker
+  failed_when: false
+
+- name: Install sendspin (only when missing or the pinned version changed)
+  ansible.builtin.command:
+    argv:
+      - "{{ _ms_uv_dir }}/uv"
+      - tool
+      - install
+      - --force
+      - --python
+      - "{{ ms_sendspin_python }}"
+      - "{{ ms_sendspin_spec }}"
+  environment:
+    UV_TOOL_DIR: "{{ _ms_sendspin_dir }}/tools"
+    UV_TOOL_BIN_DIR: "{{ _ms_sendspin_dir }}/bin"
+    UV_PYTHON_INSTALL_DIR: "{{ _ms_sendspin_dir }}/python"
+    UV_PYTHON_PREFERENCE: only-managed
+    UV_CACHE_DIR: /var/cache/multiroom-speaker/uv
+  when: >-
+    not _ms_sendspin_bin.stat.exists
+    or (_ms_sendspin_marker.content | default('') | b64decode) != _ms_sendspin_wanted
+  # Only runs when an (re)install is needed, so it always changes something.
+  changed_when: true
+  notify: restart multiroom-bt-source
+
+- name: Record the installed sendspin version
+  ansible.builtin.copy:
+    dest: "{{ _ms_sendspin_dir }}/installed-spec"
+    content: "{{ _ms_sendspin_wanted }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the Sendspin source service
+  ansible.builtin.template:
+    src: multiroom-bt-source.service.j2
+    dest: /etc/systemd/system/multiroom-bt-source.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart multiroom-bt-source
+
+- name: Enable and start the Sendspin source service
+  ansible.builtin.systemd:
+    name: multiroom-bt-source
+    enabled: true
+    state: started
+    daemon_reload: true

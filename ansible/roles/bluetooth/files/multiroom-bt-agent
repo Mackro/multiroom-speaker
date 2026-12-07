@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+"""BlueZ pairing agent for the multiroom-speaker Bluetooth bridge.
+
+Managed by multiroom-speaker; installed to /usr/local/sbin/multiroom-bt-agent.
+
+The Pi has no screen or keyboard, so pairing uses "Just Works" (no PIN). To
+stop anyone in range from pairing, requests are only accepted while the
+adapter is pairable, i.e. during the window opened by `multiroom-bt-pair`
+(BlueZ closes it again after PairableTimeout). Accepted devices are marked
+trusted so they can reconnect later without a window.
+"""
+
+import argparse
+import logging
+import sys
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+BLUEZ = "org.bluez"
+AGENT_PATH = "/org/multiroom_speaker/bt_agent"
+AGENT_IFACE = "org.bluez.Agent1"
+AGENT_MANAGER_IFACE = "org.bluez.AgentManager1"
+ADAPTER_IFACE = "org.bluez.Adapter1"
+DEVICE_IFACE = "org.bluez.Device1"
+PROPS_IFACE = "org.freedesktop.DBus.Properties"
+
+log = logging.getLogger("multiroom-bt-agent")
+
+
+class Rejected(dbus.DBusException):
+    _dbus_error_name = "org.bluez.Error.Rejected"
+
+
+class Agent(dbus.service.Object):
+    def __init__(self, bus, adapter_path):
+        super().__init__(bus, AGENT_PATH)
+        self.bus = bus
+        self.adapter_path = adapter_path
+
+    def _props(self, path):
+        return dbus.Interface(self.bus.get_object(BLUEZ, path), PROPS_IFACE)
+
+    def _accept(self, device, what):
+        pairable = bool(self._props(self.adapter_path).Get(ADAPTER_IFACE, "Pairable"))
+        if not pairable:
+            log.warning("Rejected %s from %s: pairing window closed "
+                        "(run: sudo multiroom-bt-pair)", what, device)
+            raise Rejected("Pairing window closed")
+        self._props(device).Set(DEVICE_IFACE, "Trusted", dbus.Boolean(True))
+        log.info("Accepted %s from %s (marked trusted)", what, device)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Release(self):
+        log.info("Agent released by BlueZ")
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def AuthorizeService(self, device, uuid):
+        # Only asked for devices that are not trusted yet.
+        self._accept(device, f"service {uuid}")
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="s")
+    def RequestPinCode(self, device):
+        self._accept(device, "PIN pairing")
+        return "0000"
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="u")
+    def RequestPasskey(self, device):
+        self._accept(device, "passkey pairing")
+        return dbus.UInt32(0)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
+    def DisplayPasskey(self, device, passkey, entered):
+        pass
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def DisplayPinCode(self, device, pincode):
+        pass
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="")
+    def RequestConfirmation(self, device, passkey):
+        self._accept(device, "pairing")
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
+    def RequestAuthorization(self, device):
+        self._accept(device, "pairing")
+
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Cancel(self):
+        log.info("Pairing request cancelled")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--adapter", default="hci0")
+    parser.add_argument("--name", required=True, help="Bluetooth name shown to phones")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    adapter_path = f"/org/bluez/{args.adapter}"
+    try:
+        adapter = dbus.Interface(bus.get_object(BLUEZ, adapter_path), PROPS_IFACE)
+        adapter.Set(ADAPTER_IFACE, "Powered", dbus.Boolean(True))
+    except dbus.DBusException as exc:
+        # systemd restarts us; the adapter often shows up a bit after bluetoothd.
+        log.error("Bluetooth adapter %s not available yet: %s", adapter_path, exc)
+        return 1
+
+    adapter.Set(ADAPTER_IFACE, "Alias", dbus.String(args.name))
+    # Start closed; `multiroom-bt-pair` opens a time-limited window.
+    adapter.Set(ADAPTER_IFACE, "Discoverable", dbus.Boolean(False))
+    adapter.Set(ADAPTER_IFACE, "Pairable", dbus.Boolean(False))
+
+    Agent(bus, adapter_path)
+    manager = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), AGENT_MANAGER_IFACE)
+    manager.RegisterAgent(AGENT_PATH, "NoInputNoOutput")
+    manager.RequestDefaultAgent(AGENT_PATH)
+    log.info("Agent ready on %s as %r; pairing closed until multiroom-bt-pair is run",
+             args.adapter, args.name)
+
+    GLib.MainLoop().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

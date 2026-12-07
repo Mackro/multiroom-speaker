@@ -1,0 +1,22 @@
+[Unit]
+# Managed by multiroom-speaker (Bluetooth bridge).
+Description=multiroom-speaker Bluetooth pairing agent
+Documentation=https://github.com/Mackro/multiroom-speaker
+Requires=bluetooth.service
+After=bluetooth.service
+PartOf=bluetooth.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStart=/usr/bin/python3 /usr/local/sbin/multiroom-bt-agent --adapter {{ ms_bt_adapter }} --name "{{ ms_bt_effective_name }}"
+# The adapter can appear a few seconds after bluetoothd starts (UART on a Pi).
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=bluetooth.target

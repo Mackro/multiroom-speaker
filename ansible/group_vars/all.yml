@@ -119,4 +119,39 @@ ms_room_name: ""
 # Deferred optional features (see ADR-0006). Off in v1.
 # ---------------------------------------------------------------------------
 ms_enable_airplay: false
+
+# ---------------------------------------------------------------------------
+# Bluetooth -> Music Assistant bridge (see roles/bluetooth, ADR-0018). Optional,
+# off by default. Turns this Pi into a Bluetooth speaker whose audio is sent to
+# Music Assistant as a Sendspin "Live Input", so MA can play it on any group of
+# rooms in sync. Needs 64-bit Raspberry Pi OS and Music Assistant >= 2.11.
+# ---------------------------------------------------------------------------
 ms_enable_bluetooth: false
+# Name phones see when pairing, and the Live Input name in Music Assistant.
+# Empty => "<client/room name or hostname> Bluetooth".
+ms_bt_name: ""
+# Bluetooth adapter to use (BlueZ name).
+ms_bt_adapter: "hci0"
+# Default length (seconds) of the pairing window opened by `multiroom-bt-pair`.
+ms_bt_pairing_timeout: 120
+# Codec used to send the captured audio to Music Assistant: flac (lossless,
+# ~1/2 the bandwidth of pcm, recommended on Wi-Fi), pcm or opus.
+ms_bt_codec: "flac"
+
+# Where uv, the managed Python and the sendspin tool are installed.
+ms_bt_install_dir: /opt/multiroom-speaker
+# uv (https://github.com/astral-sh/uv) installs sendspin with a managed Python,
+# because sendspin needs Python >= 3.12 and Bookworm ships 3.11. Pinned SHA256
+# digests per `ansible_architecture`, from the GitHub release asset digests.
+# Update them together with the version.
+ms_uv_version: "0.13.13"
+ms_uv_sha256:
+  aarch64: "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
+  x86_64: "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
+ms_sendspin_python: "3.13"
+# `sendspin source` is not in a PyPI release yet (newest: 9.1.0), so it is
+# installed from a reviewed upstream commit. Switch to a released version
+# (ms_sendspin_spec: "sendspin==X.Y.Z") once one includes source mode.
+ms_sendspin_repo: "https://github.com/Sendspin/sendspin-python-cli"
+ms_sendspin_commit: "9aa0ba10969256e3064ae2a237d49b321afcd7c6"
+ms_sendspin_spec: "sendspin @ git+{{ ms_sendspin_repo }}@{{ ms_sendspin_commit }}"

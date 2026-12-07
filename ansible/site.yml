@@ -26,6 +26,9 @@
       tags: [snapclient]
     - role: identity
       tags: [identity]
+    - role: bluetooth
+      tags: [bluetooth]
+      when: ms_enable_bluetooth | default(false) | bool
 
   post_tasks:
     - name: Persist resolved configuration for idempotent re-runs
@@ -45,5 +48,6 @@
           - "Audio card:   {{ ms_audio_card | default('n/a') }} (overlay: {{ ms_audio_overlay | default('none') }})"
           - "Snapcast host: {{ ms_ma_host | default('auto') }}"
           - "Client name:  {{ ms_effective_client_name | default(ansible_hostname) }}"
+          - "Bluetooth bridge: {{ ms_bt_effective_name | default('n/a') if (ms_enable_bluetooth | default(false) | bool) else 'off' }}"
           - "Reboot needed: {{ ms_reboot_required | default(false) }}"
       tags: [always]

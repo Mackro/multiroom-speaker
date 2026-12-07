@@ -1,0 +1,49 @@
+---
+# A virtual ALSA loopback card connects the Bluetooth player (writes) to the
+# Sendspin source (reads). Its capture side delivers silence while no phone
+# plays, so the source can always stay open and report "no signal".
+
+- name: Configure the snd-aloop module options
+  # index=-2: any card slot except 0, so the loopback never becomes card 0.
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/multiroom-bt-loopback.conf
+    content: |
+      # Managed by multiroom-speaker (Bluetooth bridge).
+      options snd-aloop index=-2 id=Loopback pcm_substreams=1
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Load snd-aloop at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/multiroom-bt-loopback.conf
+    content: |
+      # Managed by multiroom-speaker (Bluetooth bridge).
+      snd-aloop
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Load snd-aloop now
+  ansible.builtin.command:
+    cmd: modprobe snd-aloop
+    creates: /proc/asound/Loopback
+
+- name: Ensure the ALSA configuration directory exists
+  ansible.builtin.file:
+    path: /etc/alsa/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Define the Bluetooth bridge ALSA devices
+  ansible.builtin.template:
+    src: alsa-multiroom-bt.conf.j2
+    dest: /etc/alsa/conf.d/60-multiroom-bt.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - restart bluealsa-aplay
+    - restart multiroom-bt-source

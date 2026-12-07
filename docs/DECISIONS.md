@@ -140,6 +140,8 @@ Bluetooth per-Pi receivers are deferred to future optional roles.
 - Keeps the first version small, reliable, and fully covering the stated needs.
 - The Ansible role structure leaves room to add `airplay` / `bluetooth` roles later,
   toggled by variables.
+- **Amended by ADR-0018:** an optional `bluetooth` role now exists, but as a bridge
+  *into* Music Assistant (so rooms stay in sync), not as a direct per-Pi receiver.
 
 ---
 
@@ -430,3 +432,65 @@ the `snapclient` system service, adds a heavyweight dependency, and can hold the
   existing installs with an empty `ms_soundcard` are fixed on the next re-run.
 - Adding a new board requires its `alsa_card_id` (see AGENTS.md).
 - Any pre-existing `/etc/asound.conf` is replaced (a backup is kept next to it).
+
+---
+
+## ADR-0018: Audiobooks from BookBeat — AirPlay Receiver, plus an optional Bluetooth → MA bridge
+
+**Context.** The user wants to play audiobooks from the **BookBeat** app (iPhone and
+Android) on the speakers. BookBeat has no Music Assistant provider (DRM-protected
+streams; only an open feature request) and can output only to **AirPlay** (iOS) and
+**Google Cast** (Android + iOS). MA cannot act as a Google Cast receiver. MA does offer
+receiver plugins: **AirPlay Receiver** (any player or group as an AirPlay target),
+**AriaCast Receiver** (Android app captures phone audio; early-stage, single sender, may
+be blocked by apps that forbid audio capture), **VBAN Receiver** (raw UDP PCM, started by
+hand), and — from MA 2.11 — **Sendspin Source** (Live Inputs with automatic playback on
+a chosen player/group when a signal is detected). A per-Pi Bluetooth receiver playing
+straight to its own speaker (ADR-0006's original idea) would not be in sync with the
+other rooms.
+
+**Decision.**
+- **iOS:** document MA's AirPlay Receiver plugin (manual MA setting, no Pi changes).
+- **Android:** add an optional, off-by-default `bluetooth` role (`ms_enable_bluetooth`)
+  that makes a Pi a Bluetooth A2DP sink and forwards the audio to MA as a Sendspin
+  source, so MA plays it on any group in sync:
+  `bluealsa` (A2DP sink only) → `bluealsa-aplay` → ALSA loopback (`snd-aloop`,
+  `ms_bt_playback`) → `sendspin source` capturing `ms_bt_capture` → MA.
+  Both loopback ends are pinned to 48 kHz/S16/stereo (MA's Live Input format) via
+  `plug` PCMs in `/etc/alsa/conf.d/60-multiroom-bt.conf`; PortAudio lists such PCMs by
+  name, which is how `--audio-device ms_bt_capture` resolves.
+- Document AriaCast as an experimental, no-Pi alternative for Android.
+- Sendspin over VBAN: auto-start on signal, compressed (FLAC) transport, pairing/
+  encryption, and an official Linux client; VBAN would need a sender built from source
+  and a manual start in MA for every session. Chosen with the user, accepting that it
+  needs MA ≥ 2.11 (release-candidate at the time).
+- `sendspin source` is not in a PyPI release yet, so the role installs a **reviewed,
+  pinned upstream git commit** (`ms_sendspin_commit`) with **uv** and a uv-managed
+  Python 3.13 (sendspin needs ≥ 3.12; Bookworm ships 3.11) under
+  `/opt/multiroom-speaker`. uv itself is a pinned release with a pinned SHA256 (as in
+  ADR-0008). Idempotency: a marker file records the installed spec; uv only runs when it
+  changes. The service runs as a systemd `DynamicUser` in the `audio` group; its state
+  dir keeps the MA pairing.
+- **Phone pairing** is closed by default. A small BlueZ agent (`multiroom-bt-agent`,
+  NoInputNoOutput / "Just Works") accepts pairing only while the adapter is pairable,
+  i.e. during a time-limited window opened by `sudo multiroom-bt-pair [seconds]`, and
+  marks accepted devices trusted so they reconnect later.
+
+**Consequences.**
+- iPhone users need nothing from this repo; Android users get synced multi-room
+  playback from any app, at ~1–3 s latency (fine for audiobooks), with the phone as
+  remote.
+- The bridge requires 64-bit Pi OS (numpy/av/uv Python only ship 64-bit ARM builds);
+  the role fails clearly on 32-bit.
+- Bluetooth and Wi-Fi share one radio on Pi 3 / Zero 2 W; a bridge on those may drop
+  out. Ethernet or a USB dongle is recommended (README).
+- The `Loopback` ALSA card is excluded from the "first non-HDMI card" fallback for
+  `manual` audio cards (ADR-0017).
+- The sendspin pin must be moved to a PyPI release once one ships `source` mode
+  (`ms_sendspin_spec: "sendspin==X.Y.Z"`). MA accepts Sendspin pairing only during the
+  first 5 minutes after the source starts (documented: restart the service first).
+- Disabling the flag stops managing the bridge but does not uninstall it (documented
+  manual `systemctl disable --now …`), consistent with the other roles.
+- Untested on real Bluetooth hardware at the time of writing; validated in a Bookworm
+  container (packages, units, uv/sendspin install, capture from `ms_bt_capture`,
+  re-run idempotency) and against a mocked BlueZ D-Bus API (pairing agent logic).

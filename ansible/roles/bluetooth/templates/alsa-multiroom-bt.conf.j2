@@ -1,0 +1,29 @@
+# Managed by multiroom-speaker (Bluetooth bridge). Do not edit by hand.
+#
+# bluealsa-aplay plays received Bluetooth audio into ms_bt_playback; the
+# Sendspin source captures it from ms_bt_capture (the other end of the same
+# loopback). Both sides are fixed to 48 kHz / S16_LE / stereo, which is what
+# Music Assistant uses for Live Inputs, so the loopback never sees a format
+# mismatch whichever side opens first.
+
+pcm.ms_bt_playback {
+    type plug
+    slave {
+        pcm "hw:CARD=Loopback,DEV=0,SUBDEV=0"
+        rate 48000
+        format S16_LE
+        channels 2
+    }
+    hint.description "multiroom-speaker: Bluetooth audio into the loopback"
+}
+
+pcm.ms_bt_capture {
+    type plug
+    slave {
+        pcm "hw:CARD=Loopback,DEV=1,SUBDEV=0"
+        rate 48000
+        format S16_LE
+        channels 2
+    }
+    hint.description "multiroom-speaker: Bluetooth audio out of the loopback"
+}

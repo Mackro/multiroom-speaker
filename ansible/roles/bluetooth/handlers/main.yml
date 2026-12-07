@@ -1,0 +1,29 @@
+---
+- name: restart bluetooth
+  ansible.builtin.systemd:
+    name: bluetooth
+    state: restarted
+
+- name: restart bluealsa
+  ansible.builtin.systemd:
+    name: bluealsa
+    state: restarted
+    daemon_reload: true
+
+- name: restart bluealsa-aplay
+  ansible.builtin.systemd:
+    name: bluealsa-aplay
+    state: restarted
+    daemon_reload: true
+
+- name: restart multiroom-bt-agent
+  ansible.builtin.systemd:
+    name: multiroom-bt-agent
+    state: restarted
+    daemon_reload: true
+
+- name: restart multiroom-bt-source
+  ansible.builtin.systemd:
+    name: multiroom-bt-source
+    state: restarted
+    daemon_reload: true

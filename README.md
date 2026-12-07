@@ -50,7 +50,9 @@ curl -sSL https://raw.githubusercontent.com/Mackro/multiroom-speaker/master/boot
   dashboard (choose source, which rooms play, per-room volume). Snapdroid is used for
   fine-tuning per-client latency. Optionally, you can also pick your speakers straight
   from the **Spotify app** via Spotify Connect (see
-  [Optional: play from the Spotify app](#optional-play-from-the-spotify-app-spotify-connect)).
+  [Optional: play from the Spotify app](#optional-play-from-the-spotify-app-spotify-connect)),
+  or play **audiobooks from BookBeat** and other phone apps (see
+  [Optional: play audiobooks from BookBeat](#optional-play-audiobooks-from-bookbeat-or-other-phone-apps)).
 
 See [docs/DECISIONS.md](docs/DECISIONS.md) for the full rationale behind this design,
 and [AGENTS.md](AGENTS.md) if you are an AI agent or developer extending the project.
@@ -68,7 +70,10 @@ and [AGENTS.md](AGENTS.md) if you are an AI agent or developer extending the pro
    Music Assistant host (auto-discovered via mDNS, or you are prompted once) and
    playing explicitly to your audio card (`-s plughw:CARD=<card>,DEV=0`).
 4. Optionally sets the hostname / room name.
-5. Saves your answers to `/etc/multiroom-speaker/config.yml` so **re-running the tool
+5. Optionally (off by default) turns the Pi into a **Bluetooth speaker whose audio is
+   sent to Music Assistant**, so a phone app can play on any group of rooms in sync
+   (see [Android: Bluetooth bridge](#android-bluetooth-bridge-on-a-pi)).
+6. Saves your answers to `/etc/multiroom-speaker/config.yml` so **re-running the tool
    is non-interactive and only changes what is out of date** (idempotent).
 
 ### Supported audio hardware
@@ -176,6 +181,131 @@ Good to know:
   device (phone vs. computer). If streaming still misbehaves, set **Bind to** under
   MA's *Settings → Core → Streams* to the HA box's LAN IP.
 
+### Optional: play audiobooks from BookBeat (or other phone apps)
+
+[BookBeat](https://www.bookbeat.com/) has no Music Assistant provider (there is a
+[feature request](https://github.com/orgs/music-assistant/discussions/6537)), so MA
+can't browse it. BookBeat can send its audio to **AirPlay** speakers (iPhone/iPad only)
+and to **Google Cast** devices. Music Assistant can't act as a Google Cast receiver,
+so BookBeat's Cast button will **not** find your speakers. Use one of these instead:
+
+| Phone        | Method                                               | Rooms in sync? | Where it's set up            |
+| ------------ | ---------------------------------------------------- | -------------- | ---------------------------- |
+| iPhone/iPad  | MA **AirPlay Receiver** plugin                       | Yes (any group) | Music Assistant only        |
+| Android      | **Bluetooth bridge** on one Pi + MA Sendspin Source  | Yes (any group) | This tool + MA ≥ 2.11       |
+| Android      | **AriaCast** app + MA AriaCast Receiver (experimental) | One player or group | Music Assistant + app  |
+
+All three also work for other apps (podcasts, other audiobook apps, YouTube, etc.).
+For whole-house listening, first create the **Sync group** from step 1 of the
+[Spotify Connect section](#optional-play-from-the-spotify-app-spotify-connect).
+
+#### iPhone / iPad: AirPlay Receiver
+
+Nothing changes on the Pis.
+
+1. In Music Assistant: *Settings → Plugins → Add a plugin →* **AirPlay Receiver**.
+2. Under **Connected players**, tick each room and/or your sync group. Each one shows
+   up as its own AirPlay speaker, named `Player name | Music Assistant` by default.
+3. In BookBeat, start the book, open the player and tap the **AirPlay** icon (bottom
+   left). Choose the room or group.
+
+Good to know: the plugin is marked early-stage by MA. A delay of about 5 seconds when
+playing, pausing and resuming is normal. The phone must be on the same network.
+
+#### Android: Bluetooth bridge on a Pi
+
+This tool can turn one Pi (or more) into a **Bluetooth speaker that forwards what it
+receives to Music Assistant**. MA lists it as a **Live Input** and plays it on any
+player or group, so every room stays in sync through Snapcast as usual:
+
+```
+Android phone --Bluetooth--> Pi (bridge) --network--> Music Assistant --Snapcast--> all rooms
+```
+
+The phone stays the remote control: play/pause/skip in BookBeat as usual. Audio
+comes out of the speakers about 1–3 seconds after the phone sends it, which is fine
+for audiobooks.
+
+**Requirements**
+
+- **Music Assistant 2.11 or newer** (for the Sendspin Source plugin). At the time of
+  writing 2.11 is in release-candidate. Either wait for the stable 2.11 update of the
+  normal add-on, or install the separate **Music Assistant (BETA)** add-on from the same
+  add-on repository. MA warns not to move the database between beta and stable, so a
+  beta install is set up from scratch.
+- **64-bit Raspberry Pi OS** on the bridge Pi (Pi 3/4/5/Zero 2 W). The original
+  Pi Zero W can't run it.
+- **Wi-Fi caveat:** on the Pi 3 / Zero 2 W, Bluetooth and Wi-Fi share one radio, and
+  the bridge both receives Bluetooth audio and sends it over Wi-Fi. Expect occasional
+  dropouts there. A Pi 4/5 on **Ethernet** (or a USB Bluetooth dongle) is the most
+  reliable bridge. If dropouts persist on Wi-Fi, set `ms_bt_codec: opus` (lossy, much
+  less bandwidth than the default lossless `flac`).
+
+**1. Enable the bridge on the Pi.** Add this to `/etc/multiroom-speaker/config.yml`
+and re-run the tool (`sudo ./bootstrap.sh` or the `curl … | bash` line):
+
+```yaml
+ms_enable_bluetooth: true
+# Optional: name shown on the phone and in MA (default: "<room/hostname> Bluetooth")
+ms_bt_name: "Living room Bluetooth"
+```
+
+The tool installs BlueZ/BlueALSA, a virtual ALSA loopback, a pairing agent, and the
+[Sendspin](https://www.sendspin-audio.com/) source client (`multiroom-bt-source`
+service). The Pi keeps playing its own room through snapclient as before.
+
+**2. Pair the Pi with Music Assistant (once).** MA finds the bridge automatically.
+The bridge only accepts pairing during the **first 5 minutes after its service
+starts**, so (re)start it right before pairing:
+
+```bash
+sudo systemctl restart multiroom-bt-source
+```
+
+In Music Assistant open *Settings → Players*, select the new player marked
+**Setup required** (named like the bridge), press **Start setup → Pair device**. The
+Pi then logs the pairing code to enter in MA:
+
+```bash
+journalctl -u multiroom-bt-source | grep -i "pairing code"
+```
+
+**3. Choose where it plays.** In the bridge's player settings, set
+**Automatically play line-in on** to your sync group (or a room). MA then starts
+playing there as soon as the phone sends audio, and stops about a minute after it
+goes quiet. You can also start it by hand: select the group, open **Browse →
+Sendspin Source** and press **Play**.
+
+**4. Pair your phone (once per phone).** Pairing is closed by default so nobody in
+range can connect. Open a 2-minute pairing window on the Pi:
+
+```bash
+sudo multiroom-bt-pair        # or: sudo multiroom-bt-pair 300  (seconds)
+```
+
+then pair with the bridge's name in the phone's Bluetooth settings. Paired phones
+reconnect later without this step.
+
+**5. Listen.** Connect the phone to the bridge via Bluetooth and press play in
+BookBeat. Keep the phone's media volume high and set the room volume in Music
+Assistant.
+
+To turn the bridge off again, set `ms_enable_bluetooth: false` and stop the services
+(the tool doesn't uninstall anything):
+`sudo systemctl disable --now multiroom-bt-source multiroom-bt-agent bluealsa-aplay bluealsa`.
+
+#### Android alternative: AriaCast (experimental)
+
+No Pi changes and no Bluetooth needed, but it is less proven than the bridge:
+
+1. In Music Assistant: *Settings → Plugins → Add a plugin →* **AriaCast Receiver**
+   and choose the **Connected Music Assistant Player** (a room or your sync group).
+2. Install the [AriaCast Android app](https://github.com/AriaCast/AriaCast-app/releases/latest),
+   open it, select your Music Assistant server and start playing in BookBeat.
+
+AriaCast captures the phone's audio output. Apps can forbid that, and it hasn't been
+verified that BookBeat allows it. Only one phone can stream at a time.
+
 ---
 
 ## Re-running / updating
@@ -201,6 +331,10 @@ sudo systemctl start snapclient
 # 3. Snapclient running and connected
 systemctl is-active snapclient
 journalctl -u snapclient -n 20 --no-pager
+
+# 4. Only with the Bluetooth bridge enabled
+systemctl is-active bluealsa bluealsa-aplay multiroom-bt-agent multiroom-bt-source
+journalctl -u multiroom-bt-agent -u multiroom-bt-source -n 30 --no-pager
 ```
 
 Then the client should appear in Music Assistant's Snapcast provider (and in
@@ -221,6 +355,7 @@ ansible/
     audio_hardware/       # Detect card, apply device-tree overlay, ALSA config
     snapclient/           # Install + configure the Snapcast client
     identity/             # Optional hostname / room name
+    bluetooth/            # Optional Bluetooth -> Music Assistant bridge (off by default)
 docs/
   DECISIONS.md            # Architecture Decision Records (why things are the way they are)
 AGENTS.md                 # Orientation for future developers / AI agents

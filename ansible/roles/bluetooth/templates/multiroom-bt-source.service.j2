@@ -1,0 +1,25 @@
+[Unit]
+# Managed by multiroom-speaker (Bluetooth bridge). Change values in
+# {{ ms_config_path }} and re-run bootstrap.sh instead of editing this file.
+Description=multiroom-speaker Bluetooth bridge (Sendspin source for Music Assistant)
+Documentation=https://github.com/Mackro/multiroom-speaker
+After=network-online.target sound.target bluealsa-aplay.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=true
+SupplementaryGroups=audio
+# Keeps the client identity and the pairing with Music Assistant.
+StateDirectory=multiroom-bt-source
+Environment=HOME=%S/multiroom-bt-source
+ExecStart={{ _ms_sendspin_dir }}/bin/sendspin source --name "{{ ms_bt_effective_name | replace('%', '%%') }}" --audio-device ms_bt_capture --codec {{ ms_bt_codec }} --settings-dir %S/multiroom-bt-source
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

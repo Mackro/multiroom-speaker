@@ -1,0 +1,21 @@
+---
+# Optional Bluetooth -> Music Assistant bridge (ADR-0018). Only runs when
+# ms_enable_bluetooth is true.
+#
+#   phone --A2DP--> bluealsa --> bluealsa-aplay --> ALSA loopback (ms_bt_playback)
+#         ALSA loopback (ms_bt_capture) --> `sendspin source` --> Music Assistant
+#
+# Music Assistant lists the bridge as a Sendspin "Live Input" and plays it on any
+# player or group, so all rooms stay in sync through Snapcast as usual.
+
+- name: Check the bridge prerequisites
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Set up the ALSA loopback the Bluetooth audio is routed through
+  ansible.builtin.import_tasks: loopback.yml
+
+- name: Set up Bluetooth audio reception (BlueZ + BlueALSA) and pairing
+  ansible.builtin.import_tasks: bluez.yml
+
+- name: Install and run the Sendspin source that feeds Music Assistant
+  ansible.builtin.import_tasks: sendspin.yml

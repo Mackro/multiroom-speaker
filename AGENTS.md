@@ -22,6 +22,7 @@ ansible/site.yml (connection: local, become: true)
       +-- role: audio_hardware  # detect card -> device-tree overlay in /boot/firmware/config.txt + ALSA default (/etc/asound.conf)
       +-- role: snapclient      # install + configure snapclient, point at Music Assistant host
       +-- role: identity        # optional hostname / room name
+      +-- role: bluetooth       # optional (ms_enable_bluetooth): Bluetooth -> MA bridge (ADR-0018)
 ```
 
 User answers are persisted to `/etc/multiroom-speaker/config.yml` and re-loaded on
@@ -57,8 +58,13 @@ every run, so re-runs are non-interactive and idempotent (ADR-0007).
   `ansible/roles/audio_hardware/tasks/detect.yml`, an `ms_supported_cards` entry
   (overlay + `alsa_card_id` as shown by `aplay -l`) in `group_vars/all.yml`, and the
   table in README + ADR-0005.
-- **AirPlay / Bluetooth per-Pi receiver (deferred, ADR-0006):** add a new role
-  (`airplay` / `bluetooth`) gated by a variable, and document it. Keep it optional.
+- **AirPlay per-Pi receiver (deferred, ADR-0006):** add a new role gated by a
+  variable, and document it. Keep it optional. Prefer MA's receiver plugins (e.g. the
+  AirPlay Receiver) when they cover the need, since they keep rooms in sync.
+- **Bluetooth bridge (ADR-0018):** `roles/bluetooth` feeds Bluetooth audio into MA as a
+  Sendspin source. When a PyPI release of `sendspin` includes `source` mode, switch
+  `ms_sendspin_spec` to it; when bumping uv, update `ms_uv_sha256` too.
+  The virtual `Loopback` ALSA card must never be chosen as an output device.
 - **Central multi-Pi provisioning:** add an alternate inventory + SSH-based play; do not
   change the local-run roles.
 

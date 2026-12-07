@@ -9,6 +9,7 @@
 #      the reboot that activates a newly added overlay.
 #   2. "manual" cards: the first non-HDMI card in `aplay -l`, only when no reboot
 #      is pending (otherwise the card doesn't exist yet; re-run after rebooting).
+#      The virtual "Loopback" card used by the Bluetooth bridge is never picked.
 
 - name: Take the ALSA card id from the card catalogue
   ansible.builtin.set_fact:
@@ -34,10 +35,12 @@
 
 - name: Fall back to the first non-HDMI card for unknown/manual hardware
   ansible.builtin.set_fact:
-    ms_alsa_card_id: "{{ _ms_present_card_ids | reject('search', '^vc4hdmi') | first }}"
+    ms_alsa_card_id: "{{ _ms_present_card_ids | reject('search', _ms_not_output_re) | first }}"
   when:
     - (ms_alsa_card_id | default('')) | length == 0
-    - _ms_present_card_ids | default([]) | reject('search', '^vc4hdmi') | list | length > 0
+    - _ms_present_card_ids | default([]) | reject('search', _ms_not_output_re) | list | length > 0
+  vars:
+    _ms_not_output_re: '^(vc4hdmi|Loopback$)'
 
 - name: Warn if the expected ALSA card is not present
   ansible.builtin.debug:

@@ -1,0 +1,115 @@
+---
+# Receive Bluetooth audio (A2DP sink) with BlueALSA and play it into the
+# loopback. Pairing is only accepted during a time-limited window opened with
+# `sudo multiroom-bt-pair` (see files/multiroom-bt-agent).
+
+# The drop-ins are written before the packages are installed so that the
+# package's postinst already starts the services with our options (otherwise
+# bluealsa-aplay would briefly play to the default card, which snapclient uses).
+- name: Create systemd drop-in directories for BlueALSA
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - bluealsa
+    - bluealsa-aplay
+
+- name: Run BlueALSA as an A2DP sink only (receive audio from phones)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/bluealsa.service.d/multiroom-speaker.conf
+    content: |
+      # Managed by multiroom-speaker (Bluetooth bridge).
+      [Service]
+      ExecStart=
+      ExecStart=/usr/bin/bluealsa -p a2dp-sink
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ms_bt_dropin_bluealsa
+  notify: restart bluealsa
+
+- name: Play received Bluetooth audio into the loopback, not the speaker
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/bluealsa-aplay.service.d/multiroom-speaker.conf
+    content: |
+      # Managed by multiroom-speaker (Bluetooth bridge).
+      # ms_bt_playback is defined in /etc/alsa/conf.d/60-multiroom-bt.conf.
+      [Unit]
+      After=bluealsa.service
+      [Service]
+      ExecStart=
+      ExecStart=/usr/bin/bluealsa-aplay --profile-a2dp --single-audio --pcm=ms_bt_playback
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ms_bt_dropin_aplay
+  notify: restart bluealsa-aplay
+
+- name: Reload systemd so the overrides apply from the first start
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: _ms_bt_dropin_bluealsa is changed or _ms_bt_dropin_aplay is changed
+
+- name: Install Bluetooth packages
+  ansible.builtin.apt:
+    name:
+      - bluez                    # bluetoothd, bluetoothctl
+      - bluez-alsa-utils         # bluealsa (A2DP sink) + bluealsa-aplay
+      - libasound2-plugin-bluez  # ALSA plugin used by bluealsa-aplay
+      - python3-dbus             # pairing agent
+      - python3-gi               # pairing agent (GLib main loop)
+      - rfkill
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Advertise the Pi as a loudspeaker (Bluetooth class of device)
+  # Major class Audio/Video, minor Loudspeaker, plus the Audio/Rendering
+  # service bits, so phones show it with a speaker icon.
+  ansible.builtin.lineinfile:
+    path: /etc/bluetooth/main.conf
+    regexp: '^#?\s*Class\s*='
+    line: "Class = 0x240414"
+    insertafter: '^\[General\]'
+  notify: restart bluetooth
+
+- name: Install the pairing agent
+  ansible.builtin.copy:
+    src: multiroom-bt-agent
+    dest: /usr/local/sbin/multiroom-bt-agent
+    owner: root
+    group: root
+    mode: "0755"
+  notify: restart multiroom-bt-agent
+
+- name: Install the pairing-window command (multiroom-bt-pair)
+  ansible.builtin.template:
+    src: multiroom-bt-pair.j2
+    dest: /usr/local/sbin/multiroom-bt-pair
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the pairing agent service
+  ansible.builtin.template:
+    src: multiroom-bt-agent.service.j2
+    dest: /etc/systemd/system/multiroom-bt-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart multiroom-bt-agent
+
+- name: Enable and start the Bluetooth services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - bluetooth
+    - bluealsa
+    - bluealsa-aplay
+    - multiroom-bt-agent
